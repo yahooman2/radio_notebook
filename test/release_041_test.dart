@@ -90,6 +90,13 @@ void main() {
     await boot(tester, storage);
     expect(find.text('1件'), findsOneWidget);
     expect(find.text('あの夜の笑いと、自分のエピソードを一行から。'), findsOneWidget);
+    expect(
+        find.byWidgetPredicate((widget) =>
+            widget is Image &&
+            widget.semanticLabel == 'ラジオネタ帳' &&
+            widget.image is AssetImage &&
+            (widget.image as AssetImage).assetName == 'web/brand/wordmark.png'),
+        findsOneWidget);
     await tapVisible(tester, find.text(program.name));
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(BackButton), findsOneWidget);

@@ -62,7 +62,14 @@ async function run() {
   assert.equal(await request(scope + 'missing.json', 'navigate'), undefined);
   assert.deepEqual(await request(scope + 'main.dart.js?v=2','cors'), fs.readFileSync(path.join(root,'main.dart.js')));
   assert.deepEqual(await request(scope + 'notebook-platform.js','cors'), fs.readFileSync(path.join(root,'notebook-platform.js')));
-  assert.deepEqual(await request(scope + 'icons/icon-192.png','no-cors'), fs.readFileSync(path.join(root,'icons/icon-192.png')));
+  for (const asset of [
+    ...manifest.icons.map(icon => icon.src),
+    'assets/web/brand/radio-mark.png',
+    'assets/web/brand/wordmark.png',
+  ]) {
+    assert.deepEqual(await request(scope + asset, 'no-cors'),
+      fs.readFileSync(path.join(root, asset.split('?')[0])));
+  }
   assert.deepEqual(await request(scope + 'fonts/noto-sans-jp.woff','cors'), fs.readFileSync(path.join(root,'fonts/noto-sans-jp.woff')));
   console.log('PASS: offline navigation through Pages canonical URL, application script, IndexedDB bridge, icon, and Japanese font');
 }

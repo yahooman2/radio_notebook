@@ -721,20 +721,22 @@ class _NotebookState extends State<Notebook> {
           title: Row(children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(9),
-              child: Image.asset('web/icons/icon-192.png',
+              child: Image.asset('web/brand/radio-mark.png',
                   width: 24, height: 24, excludeFromSemantics: true),
             ),
             const SizedBox(width: 11),
-            const Flexible(
-              child: Text(
-                'ラジオネタ帳',
-                style: TextStyle(
-                    color: ink,
-                    fontWeight: FontWeight.w500,
-                    fontSize: 20,
-                    letterSpacing: 0.6),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            Flexible(
+              child: Image.asset(
+                'web/brand/wordmark.png',
+                height: 22,
+                alignment: AlignmentDirectional.centerStart,
+                fit: BoxFit.contain,
+                semanticLabel: 'ラジオネタ帳',
+                errorBuilder: (context, error, stack) => const Text(
+                  'ラジオネタ帳',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ]),
