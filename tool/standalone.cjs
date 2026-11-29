@@ -9,7 +9,7 @@ const read = name => fs.readFileSync(path.join(dist, name));
 const assets = [
   'assets/AssetManifest.bin', 'assets/AssetManifest.json', 'assets/FontManifest.json',
   'assets/fonts/MaterialIcons-Regular.otf',
-  'assets/web/icons/icon-192.png',
+  'assets/web/brand/radio-mark.png', 'assets/web/brand/wordmark.png',
 ];
 const resources = Object.fromEntries(assets.filter(name => fs.existsSync(path.join(dist,name)))
   .map(name => [name, 'data:' + mime[path.extname(name)] + ';base64,' + read(name).toString('base64')]));

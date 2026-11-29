@@ -16,7 +16,7 @@ function chunk(type, bytes) {
   return Buffer.concat([length, name, bytes, checksum]);
 }
 
-const output = path.resolve(__dirname, '../web/icons');
+const output = path.resolve(__dirname, '../web/brand');
 fs.mkdirSync(output, {recursive:true});
 
 const background = [125, 199, 231];
@@ -55,7 +55,8 @@ function radioPixel(x, y) {
   return face;
 }
 
-for (const size of [192, 512]) {
+{
+  const size = 192;
   const header = Buffer.alloc(13);
   header.writeUInt32BE(size, 0);
   header.writeUInt32BE(size, 4);
@@ -75,7 +76,7 @@ for (const size of [192, 512]) {
       }
     }
   }
-  fs.writeFileSync(path.join(output, 'icon-' + size + '.png'), Buffer.concat([
+  fs.writeFileSync(path.join(output, 'radio-mark.png'), Buffer.concat([
     Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR', header),
     chunk('IDAT',zlib.deflateSync(pixels)),chunk('IEND', Buffer.alloc(0)),
   ]));
