@@ -83,6 +83,134 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets('program count and detail delete safely preserve idea text',
+      (tester) async {
+    final storage = MemoryStorage(legacyData.encode());
+    await boot(tester, storage);
+    expect(find.text('1件'), findsOneWidget);
+    await tapVisible(tester, find.text(program.name));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BackButton), findsOneWidget);
+    expect(find.text('コピー'), findsNothing);
+    await tapVisible(tester, find.byTooltip('削除'));
+    expect(find.textContaining('ブックマーク2件'), findsOneWidget);
+    await tapVisible(tester, find.text('キャンセル'));
+    expect(find.text(program.name), findsOneWidget);
+    await tapVisible(tester, find.byTooltip('削除'));
+    await tapVisible(tester, find.text('削除する'));
+    expect(find.text('0件'), findsOneWidget);
+    final saved = NotebookData.decode(storage.value!);
+    expect(saved.programs, isEmpty);
+    expect(saved.segments, isEmpty);
+    expect(saved.memos, isEmpty);
+    expect(saved.ideas.single.body, idea.body);
+    expect(saved.ideas.single.programId, isNull);
+    expect(saved.ideas.single.sourceMemoId, isNull);
+  });
+
+  testWidgets('highlight score is edited with the slider and restored',
+      (tester) async {
+    final storage = MemoryStorage(legacyData.encode());
+    await boot(tester, storage);
+    await switchTab(tester, '神回');
+    await tapVisible(tester, find.text(legacy.body));
+    final finder = find.byType(Slider);
+    await tester.ensureVisible(finder);
+    final track = tester.getRect(finder);
+    await tester.tapAt(Offset(track.right - 5, track.center.dy));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(finder).value, 100);
+    await tapVisible(tester, find.text('保存'));
+    final saved = NotebookData.decode(storage.value!);
+    expect(saved.memo(legacy.id)!.score, 100);
+    expect(find.text('100点'), findsOneWidget);
+    await tapVisible(tester, find.text(legacy.body));
+    await tester.ensureVisible(finder);
+    final nextTrack = tester.getRect(finder);
+    await tester.tapAt(Offset(nextTrack.left + 5, nextTrack.center.dy));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Slider>(finder).value, 0);
+    await tapVisible(tester, find.text('保存'));
+    expect(NotebookData.decode(storage.value!).memo(legacy.id)!.score, 0);
+  });
+
+  testWidgets('score slider follows the highlight toggle on the entry form',
+      (tester) async {
+    await boot(tester, MemoryStorage(legacyData.encode()));
+    await switchTab(tester, 'ブックマーク');
+    await tapVisible(tester, find.text('登録'));
+    final toggle = find.widgetWithText(FilterChip, '神回に登録');
+    final slider = find.byType(Slider);
+    expect(slider, findsNothing);
+    await tapVisible(tester, toggle);
+    expect(slider, findsOneWidget);
+    expect(tester.getTopLeft(slider).dy,
+        greaterThan(tester.getBottomLeft(toggle).dy));
+    await tapVisible(tester, toggle);
+    expect(slider, findsNothing);
+    await tapVisible(tester, find.text('キャンセル'));
+    await switchTab(tester, '神回');
+    await tapVisible(tester, find.text('登録'));
+    expect(tester.widget<FilterChip>(toggle).selected, isTrue);
+    expect(slider, findsOneWidget);
+  });
+
+  testWidgets('sort switches order without changing manual order or filters',
+      (tester) async {
+    final storage = MemoryStorage(legacyData.copyWith(memos: [
+      const Entry(
+          id: 'unknown', body: '未採点の記録', programId: 'p', highlight: true),
+      Entry(
+          id: 'low',
+          body: '低い点の記録',
+          programId: 'p',
+          highlight: true,
+          score: 0,
+          createdAt: DateTime.utc(2026, 11, 28),
+          favorite: true),
+      Entry(
+          id: 'high',
+          body: '高い点の記録',
+          programId: 'p',
+          highlight: true,
+          score: 100,
+          createdAt: DateTime.utc(2026, 11, 29)),
+    ], ideas: []).encode());
+    await boot(tester, storage);
+    await switchTab(tester, '神回');
+    double top(String body) => tester.getTopLeft(find.text(body)).dy;
+    final original = storage.value;
+    Future<void> select(String label) async {
+      await tapVisible(tester, find.byTooltip('並び替え'));
+      await tapVisible(tester, find.text(label));
+    }
+
+    await select('点数が高い順');
+    expect(top('高い点の記録'), lessThan(top('低い点の記録')));
+    expect(top('低い点の記録'), lessThan(top('未採点の記録')));
+    await select('点数が低い順');
+    expect(top('低い点の記録'), lessThan(top('高い点の記録')));
+    await select('登録日時が新しい順');
+    expect(top('高い点の記録'), lessThan(top('低い点の記録')));
+    await select('登録日時が古い順');
+    expect(top('低い点の記録'), lessThan(top('高い点の記録')));
+    await select('手動の並び順');
+    expect(top('未採点の記録'), lessThan(top('低い点の記録')));
+    expect(storage.value, original);
+    await switchTab(tester, 'ブックマーク');
+    expect(tester.getCenter(find.byTooltip('並び替え')).dx,
+        lessThan(tester.getCenter(find.byTooltip('お気に入りのみ')).dx));
+    await select('登録日時が新しい順');
+    expect(top('高い点の記録'), lessThan(top('低い点の記録')));
+    await tapVisible(tester, find.byTooltip('お気に入りのみ'));
+    expect(find.text('高い点の記録'), findsNothing);
+    expect(find.text('低い点の記録'), findsOneWidget);
+    await switchTab(tester, 'ネタ帳');
+    await tapVisible(tester, find.byTooltip('並び替え'));
+    expect(find.text('登録日時が新しい順'), findsOneWidget);
+    expect(find.text('点数が高い順'), findsNothing);
+  });
+
   testWidgets('iOS composition caret stays beside the character at a soft wrap',
       (tester) async {
     final text = List.filled(40, 'あ').join();
