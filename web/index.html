@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#a9d9ef">
+  <meta name="description" content="放送で読まれたメールの気づきと、自分の投稿ネタを記録。">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png?v=0.3.6">
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=0.3.6">
+  <title>ラジオネタ帳</title>
+  <style>
+    @font-face {
+      font-family: "Notebook Sans";
+      src: url("fonts/noto-sans-jp.woff") format("woff");
+      font-weight: 100 900;
+      font-display: swap;
+    }
+    html,body { margin: 0; background: #a9d9ef; -webkit-text-size-adjust: 100%; }
+    textarea.flt-text-editing, input.flt-text-editing {
+      appearance: none;
+      -webkit-appearance: none;
+      outline: none;
+      box-shadow: none;
+      resize: none;
+    }
+    @supports (-webkit-touch-callout: none) {
+      /* Clip only the native editor's paint. Keep its layout box and focus so
+         WebKit can still position the IME and send its selection to Flutter. */
+      input.flt-text-editing, textarea.flt-text-editing {
+        -webkit-clip-path: inset(50%);
+        clip-path: inset(50%);
+      }
+    }
+    #device-safe-area {
+      position: fixed;
+      visibility: hidden;
+      pointer-events: none;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+      padding-left: env(safe-area-inset-left, 0px);
+      padding-right: env(safe-area-inset-right, 0px);
+    }
+  </style>
+  <script>
+    const notebookFontReady = document.fonts.load('400 16px "Notebook Sans"', 'ラジオネタ帳')
+      .catch(() => {});
+    async function startNotebook(engineInitializer) {
+      const app = await engineInitializer.initializeEngine();
+      await notebookFontReady;
+      await app.runApp();
+    }
+  </script>
+</head>
+<body>
+  <div id="device-safe-area" aria-hidden="true"></div>
+  <script src="notebook-platform.js"></script>
+  <script src="flutter_bootstrap.js" async></script>
+  <script src="register-worker.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "ラジオネタ帳（Flutter Web）",
+      "request": "launch",
+      "type": "dart",
+      "deviceId": "chrome"
+    },
+    {
+      "name": "ビルド済み試用版を開く",
+      "request": "launch",
+      "type": "node",
+      "program": "${workspaceFolder}/tool/serve.cjs",
+      "serverReadyAction": {
+        "pattern": "ラジオネタ帳: (https?://\\S+)",
+        "uriFormat": "%s",
+        "action": "openExternally"
+      }
+    }
+  ]
+}
