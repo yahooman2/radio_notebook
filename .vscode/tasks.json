@@ -1,0 +1,59 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Flutter テスト",
+      "type": "shell",
+      "command": "flutter",
+      "args": [
+        "test"
+      ],
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Flutter Web ビルド",
+      "type": "shell",
+      "command": "flutter",
+      "args": [
+        "build",
+        "web",
+        "--release",
+        "--web-renderer",
+        "html",
+        "--pwa-strategy=none"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "オフライン対応ファイルを生成",
+      "type": "process",
+      "command": "node",
+      "args": [
+        "tool/package-web.cjs"
+      ],
+      "dependsOn": "Flutter Web ビルド",
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "ビルド済みの試用版を起動",
+      "type": "process",
+      "command": "node",
+      "args": [
+        "tool/serve.cjs"
+      ],
+      "problemMatcher": []
+    },
+    {
+      "label": "同じWi-FiのiPhone向けに試用版を起動",
+      "type": "process",
+      "command": "node",
+      "args": [
+        "tool/serve.cjs",
+        "--lan"
+      ],
+      "problemMatcher": []
+    }
+  ]
+}

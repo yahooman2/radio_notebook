@@ -1,0 +1,1665 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'broadcast_calendar.dart';
+import 'notebook_data.dart';
+import 'notebook_storage.dart';
+import 'marker_picker.dart';
+import 'safe_area_stub.dart' if (dart.library.js_interop) 'safe_area_web.dart';
+
+const ink = Color(0xff132f45);
+const blue = Color(0xff14557e);
+const registrationBlue = Color(0xff75b6d6);
+const sky = Color(0xffb7e6f7);
+const muted = Color(0xff4d6577);
+const paper = Colors.white;
+const inputBlue = Color(0xfff3faff);
+const line = Color(0xffd2e7f4);
+const chromeBlue = Color(0xffa9d9ef);
+const programBlue = Color(0xffe4f5fd);
+const heartPink = Color(0xffd63a72);
+const heartTint = Color(0xffffedf4);
+const starInk = Color(0xff885b12);
+const starTint = Color(0xfffff2d6);
+
+void main() => runApp(const RadioNotebook());
+
+class RadioNotebook extends StatelessWidget {
+  const RadioNotebook(
+      {super.key, this.storage = const BrowserNotebookStorage()});
+  final NotebookStorage storage;
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'ラジオネタ帳',
+        debugShowCheckedModeBanner: false,
+        scrollBehavior: const NotebookScrollBehavior(),
+        theme: ThemeData(
+          scrollbarTheme: ScrollbarThemeData(
+            thickness: const WidgetStatePropertyAll(3),
+            radius: const Radius.circular(4),
+            thumbColor: WidgetStatePropertyAll(muted.withOpacity(0.34)),
+          ),
+          useMaterial3: true,
+          fontFamily: 'Notebook Sans',
+          scaffoldBackgroundColor: paper,
+          colorScheme: ColorScheme.fromSeed(seedColor: blue, primary: blue),
+          textTheme: ThemeData.light().textTheme.apply(
+              fontFamily: 'Notebook Sans', bodyColor: ink, displayColor: ink),
+          filledButtonTheme: FilledButtonThemeData(
+            style: FilledButton.styleFrom(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10))),
+          ),
+          outlinedButtonTheme: OutlinedButtonThemeData(
+            style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: line),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10))),
+          ),
+          dialogTheme: const DialogTheme(
+            backgroundColor: paper,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(22))),
+            titleTextStyle: TextStyle(
+                fontFamily: 'Notebook Sans',
+                color: ink,
+                fontSize: 20,
+                fontWeight: FontWeight.w500),
+          ),
+          inputDecorationTheme: const InputDecorationTheme(
+            filled: true,
+            fillColor: inputBlue,
+            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            labelStyle: TextStyle(color: muted),
+            floatingLabelStyle: TextStyle(color: blue),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+              borderSide: BorderSide(color: Color(0xffb6d7e9)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+              borderSide: BorderSide(color: blue, width: 1.6),
+            ),
+          ),
+        ),
+        builder: (context, child) {
+          final media = MediaQuery.of(context);
+          final insets = webSafeArea();
+          return MediaQuery(
+            data: media.copyWith(
+              padding: media.padding.copyWith(
+                top: math.max(media.padding.top, insets.top),
+                left: math.max(media.padding.left, insets.left),
+                right: math.max(media.padding.right, insets.right),
+                bottom: math.max(media.padding.bottom,
+                    media.viewInsets.bottom > 0 ? 0.0 : insets.bottom),
+              ),
+              viewPadding: media.viewPadding.copyWith(
+                top: math.max(media.viewPadding.top, insets.top),
+                bottom: math.max(media.viewPadding.bottom, insets.bottom),
+                left: math.max(media.viewPadding.left, insets.left),
+                right: math.max(media.viewPadding.right, insets.right),
+              ),
+            ),
+            child: child!,
+          );
+        },
+        home: Notebook(storage: storage),
+      );
+}
+
+class Notebook extends StatefulWidget {
+  const Notebook({super.key, required this.storage});
+  final NotebookStorage storage;
+  @override
+  State<Notebook> createState() => _NotebookState();
+}
+
+class _NotebookState extends State<Notebook> {
+  final records = ValueNotifier(const NotebookData());
+  NotebookData get data => records.value;
+  String? persisted;
+  bool loading = true;
+  bool loadError = false;
+  bool saving = false;
+  int tab = 0;
+  bool favoritesOnly = false;
+  String? program;
+  String? segment;
+  IdeaStatus? status;
+  final search = NotebookEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  @override
+  void dispose() {
+    search.dispose();
+    records.dispose();
+    super.dispose();
+  }
+
+  Future<void> load() async {
+    try {
+      final raw = await widget.storage.read();
+      var loaded =
+          raw == null ? const NotebookData() : NotebookData.decode(raw);
+      final legacy = raw == null ? widget.storage.readPreview() : null;
+      if (legacy != null) loaded = NotebookData.fromPreview(legacy);
+      if (!mounted) return;
+      setState(() {
+        records.value = loaded.withEpisodeSegments();
+        persisted = raw;
+        loading = false;
+        loadError = false;
+      });
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          loading = false;
+          loadError = true;
+        });
+    }
+  }
+
+  Future<bool> commit(NotebookData next) async {
+    if (saving || loadError) return false;
+    saving = true;
+    try {
+      next = next.withEpisodeSegments();
+      final encoded = next.encode();
+      await widget.storage.write(encoded, previous: persisted);
+      if (mounted)
+        setState(() {
+          records.value = next;
+          persisted = encoded;
+        });
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      saving = false;
+    }
+  }
+
+  void notice(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void go(int index, {String? scope}) => setState(() {
+        tab = index;
+        program = scope;
+        segment = null;
+        status = null;
+        favoritesOnly = false;
+        search.clear();
+      });
+
+  Future<void> nameProgram({Program? existing}) async {
+    final next = await showDialog<Program>(
+        context: context,
+        builder: (context) => NameEditor<Program>(
+              title: existing == null ? '番組を登録' : '番組名を編集',
+              fieldLabel: '番組名',
+              initial: existing?.name,
+              onSave: (name) async {
+                final item = Program(existing?.id ?? newId(), name,
+                    favorite: existing?.favorite ?? false);
+                final programs = existing == null
+                    ? [...data.programs, item]
+                    : data.programs
+                        .map((p) => p.id == item.id ? item : p)
+                        .toList();
+                return await commit(data.copyWith(programs: programs))
+                    ? item
+                    : null;
+              },
+            ));
+    if (next == null || !mounted) return;
+    notice(existing == null ? '番組を登録しました' : '番組名を更新しました');
+  }
+
+  Future<void> nameSegment(String owner, {Segment? existing}) async {
+    final next = await showDialog<Segment>(
+        context: context,
+        builder: (context) => NameEditor<Segment>(
+              title: existing == null ? '場面を登録' : '場面名を編集',
+              fieldLabel: '場面名',
+              initial: existing?.name,
+              onSave: (name) async {
+                final item = Segment(existing?.id ?? newId(), owner, name);
+                final segments = existing == null
+                    ? [...data.segments, item]
+                    : data.segments
+                        .map((s) => s.id == item.id ? item : s)
+                        .toList();
+                return await commit(data.copyWith(segments: segments))
+                    ? item
+                    : null;
+              },
+            ));
+    if (next != null) notice('場面を保存しました');
+  }
+
+  Future<bool> saveEntry(Entry entry,
+      {required bool memo, required bool creating}) {
+    final entries = memo ? data.memos : data.ideas;
+    final revised = creating
+        ? [entry, ...entries]
+        : entries.map((item) => item.id == entry.id ? entry : item).toList();
+    return commit(
+        memo ? data.copyWith(memos: revised) : data.copyWith(ideas: revised));
+  }
+
+  Future<void> edit(
+      {required bool memo, String? scope, bool highlight = false}) async {
+    if (memo && data.programs.isEmpty) {
+      await nameProgram();
+      if (!mounted || data.programs.isEmpty) return;
+      scope = data.programs.last.id;
+    }
+    final saved = await showDialog<Entry>(
+      context: context,
+      builder: (context) => EntryEditor(
+        data: data,
+        memo: memo,
+        scope: scope,
+        highlight: highlight,
+        onSave: (entry) => saveEntry(entry, memo: memo, creating: true),
+      ),
+    );
+    if (saved == null || !mounted) return;
+    go(
+        highlight
+            ? 3
+            : memo
+                ? 1
+                : 2,
+        scope: scope == null ? null : saved.programId);
+    notice(saved.highlight
+        ? '神回に登録しました'
+        : memo
+            ? 'ブックマークを保存しました'
+            : 'ネタを保存しました');
+  }
+
+  Future<bool> confirm(String title, String message, String action) async =>
+      await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+                title: Text(title),
+                content: Text(message),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dialog, false),
+                      child: const Text('キャンセル')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(dialog, true),
+                      child: Text(action)),
+                ],
+              )) ??
+      false;
+
+  Future<bool> remove(Entry item, bool memo) async {
+    if (!await confirm(
+        memo ? 'ブックマークを削除' : 'ネタを削除',
+        memo ? 'このブックマークを削除します。参考にして書いたネタの本文は残ります。' : 'このネタを削除します。',
+        '削除する')) return false;
+    final next = memo
+        ? data.removeMemo(item.id)
+        : data.copyWith(
+            ideas: data.ideas.where((idea) => idea.id != item.id).toList());
+    final saved = await commit(next);
+    notice(saved ? '削除しました' : '削除できませんでした。もう一度お試しください。');
+    return saved;
+  }
+
+  Future<void> favoriteEntry(Entry item, bool memo) async {
+    final entries = (memo ? data.memos : data.ideas)
+        .map((entry) => entry.id == item.id ? entry.toggleFavorite() : entry)
+        .toList();
+    if (!await commit(
+        memo ? data.copyWith(memos: entries) : data.copyWith(ideas: entries))) {
+      notice('お気に入りを更新できませんでした');
+    }
+  }
+
+  Widget favoriteButton(bool active, VoidCallback onPressed) => IconButton(
+        tooltip: active ? 'お気に入りから外す' : 'お気に入りに登録',
+        isSelected: active,
+        selectedIcon: const Icon(Icons.favorite_rounded, color: heartPink),
+        icon: const Icon(Icons.favorite_border_rounded, color: muted),
+        onPressed: onPressed,
+      );
+
+  Widget resultCount(int count, {bool showFavorite = true}) => Row(children: [
+        Expanded(child: Text('$count件', style: const TextStyle(color: muted))),
+        if (showFavorite)
+          IconButton(
+            tooltip: 'お気に入りのみ',
+            isSelected: favoritesOnly,
+            onPressed: () => setState(() => favoritesOnly = !favoritesOnly),
+            icon: const Icon(Icons.favorite_border_rounded,
+                color: muted, size: 20),
+            selectedIcon:
+                const Icon(Icons.favorite_rounded, color: heartPink, size: 20),
+          ),
+      ]);
+
+  Widget orderedList<T>({
+    required List<Widget> header,
+    required List<T> items,
+    required String Function(T) id,
+    required Widget Function(T) card,
+    required NotebookData Function(int, int) reordered,
+    List<Widget> footer = const [],
+  }) =>
+      ReorderableListView.builder(
+        key: ValueKey(tab),
+        padding: const EdgeInsets.fromLTRB(18, 18, 18, 30),
+        buildDefaultDragHandles: false,
+        proxyDecorator: (child, index, animation) => AnimatedBuilder(
+          animation: animation,
+          child: child,
+          builder: (context, child) {
+            final lift = Curves.easeOut.transform(animation.value);
+            return Transform.scale(
+              scale: 1 + lift * 0.015,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(15),
+                  boxShadow: [
+                    BoxShadow(
+                      color: ink.withOpacity(0.2 * lift),
+                      blurRadius: 14 * lift,
+                      offset: Offset(0, 5 * lift),
+                    ),
+                  ],
+                ),
+                child: child,
+              ),
+            );
+          },
+        ),
+        header: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: header),
+        footer: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch, children: footer),
+        itemCount: items.length,
+        itemBuilder: (context, index) {
+          final item = items[index];
+          return ReorderableDelayedDragStartListener(
+            key: ValueKey(id(item)),
+            index: index,
+            enabled: items.length > 1,
+            child: card(item),
+          );
+        },
+        onReorder: (from, to) async {
+          if (from == to || from + 1 == to) return;
+          if (!await commit(reordered(from, to))) {
+            notice('並び順を保存できませんでした');
+          }
+        },
+      );
+
+  Future<void> copyBody(String body) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: body));
+      notice('本文をコピーしました');
+    } catch (_) {
+      if (!mounted) return;
+      await showDialog<void>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+                title: const Text('本文を選択してコピー'),
+                content: SelectableText(body),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(dialog),
+                      child: const Text('閉じる'))
+                ],
+              ));
+    }
+  }
+
+  Future<void> restore() async {
+    try {
+      final file = await widget.storage.pickBackup();
+      if (file == null || !mounted) return;
+      final next = NotebookData.decode(file);
+      if (!await confirm(
+          'バックアップから復元',
+          '現在のデータを、番組 ${next.programs.length}件・ブックマーク ${next.memos.length}件・ネタ ${next.ideas.length}件で置き換えます。',
+          '復元する')) return;
+      final saved = await commit(next);
+      if (saved && mounted) go(0);
+      notice(saved ? 'バックアップを復元しました' : '復元できませんでした。現在のデータは保持されています。');
+    } on FormatException catch (error) {
+      notice('読み込めませんでした。 ${error.message}');
+    } catch (_) {
+      notice('ファイルを読み込めませんでした');
+    }
+  }
+
+  void export() {
+    try {
+      widget.storage.download(data.encode());
+      notice('バックアップをダウンロードします');
+    } catch (_) {
+      notice('バックアップを書き出せませんでした');
+    }
+  }
+
+  void openSource(Entry item) {
+    final memo = data.memo(item.sourceMemoId);
+    if (memo == null) return;
+    showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+              scrollable: true,
+              title: const Text('参照元のブックマーク'),
+              content: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(entryLocation(memo),
+                        style: const TextStyle(color: blue)),
+                    const SizedBox(height: 8),
+                    SelectableText(memo.body),
+                    if (memo.insight.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(memo.insight)
+                    ],
+                  ]),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('閉じる'))
+              ],
+            ));
+  }
+
+  void openProgram(Program item) {
+    showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+              scrollable: true,
+              title: Text(item.name),
+              content: SizedBox(
+                  width: 400,
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(spacing: 8, runSpacing: 6, children: [
+                          FilledButton(
+                              onPressed: () {
+                                Navigator.pop(dialog);
+                                edit(memo: true, scope: item.id);
+                              },
+                              child: const Text('ブックマークを登録')),
+                          OutlinedButton(
+                              onPressed: () {
+                                Navigator.pop(dialog);
+                                go(1, scope: item.id);
+                              },
+                              child: const Text('この番組のブックマーク')),
+                          OutlinedButton(
+                              onPressed: () {
+                                Navigator.pop(dialog);
+                                go(2, scope: item.id);
+                              },
+                              child: const Text('この番組のネタ')),
+                        ]),
+                        const SizedBox(height: 20),
+                        const Text('場面',
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.bold)),
+                        for (final part in data.segmentsFor(item.id))
+                          ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(part.name),
+                              trailing: IconButton(
+                                  tooltip: '${part.name}を編集',
+                                  icon: const Icon(Icons.edit_outlined),
+                                  onPressed: () {
+                                    Navigator.pop(dialog);
+                                    nameSegment(item.id, existing: part);
+                                  })),
+                        TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(dialog);
+                              nameSegment(item.id);
+                            },
+                            icon: const Icon(Icons.add),
+                            label: const Text('場面を登録')),
+                      ])),
+              actions: [
+                TextButton(
+                    onPressed: () {
+                      Navigator.pop(dialog);
+                      nameProgram(existing: item);
+                    },
+                    child: const Text('番組名を編集')),
+                TextButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('閉じる')),
+              ],
+            ));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+          backgroundColor: chromeBlue,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          toolbarHeight: 49,
+          bottom: const PreferredSize(
+            preferredSize: Size.fromHeight(1),
+            child: Divider(height: 1, thickness: 1, color: line),
+          ),
+          title: Row(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(9),
+              child: Image.asset('web/icons/icon-192.png',
+                  width: 24, height: 24, excludeFromSemantics: true),
+            ),
+            const SizedBox(width: 11),
+            const Flexible(
+              child: Text(
+                'ラジオネタ帳',
+                style: TextStyle(
+                    color: ink,
+                    fontWeight: FontWeight.w500,
+                    fontSize: 20,
+                    letterSpacing: 0.6),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ]),
+          actions: [
+            PopupMenuButton<String>(
+              tooltip: 'バックアップ',
+              color: inputBlue,
+              surfaceTintColor: Colors.transparent,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: const BorderSide(color: line)),
+              position: PopupMenuPosition.under,
+              icon: const Icon(Icons.more_horiz_rounded, color: ink),
+              enabled: !loading && !loadError,
+              onSelected: (item) {
+                if (item == 'export') {
+                  export();
+                } else {
+                  restore();
+                }
+              },
+              itemBuilder: (context) => [
+                backupOption('export', Icons.download_rounded, 'バックアップを取得'),
+                backupOption('restore', Icons.restore_rounded, 'バックアップから復元'),
+              ],
+            ),
+          ],
+        ),
+        bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+            ? null
+            : DecoratedBox(
+                decoration: const BoxDecoration(
+                  color: chromeBlue,
+                  border: Border(top: BorderSide(color: Color(0xff8dc9e4))),
+                ),
+                child: SafeArea(
+                    top: false,
+                    minimum: EdgeInsets.only(
+                        top: 1,
+                        bottom:
+                            MediaQuery.sizeOf(context).height < 500 ? 0 : 28),
+                    child: NavigationBarTheme(
+                        data: NavigationBarThemeData(
+                          iconTheme: const WidgetStatePropertyAll(
+                              IconThemeData(size: 20)),
+                          labelTextStyle:
+                              WidgetStateProperty.resolveWith((states) {
+                            final selected =
+                                states.contains(WidgetState.selected);
+                            return TextStyle(
+                                fontSize: 11,
+                                height: 1.06,
+                                fontFamily: '.AppleSystemUIFont',
+                                fontFamilyFallback: const [
+                                  '-apple-system',
+                                  'BlinkMacSystemFont',
+                                  'Hiragino Sans',
+                                  'system-ui'
+                                ],
+                                color: selected
+                                    ? (tab == 3 ? starInk : blue)
+                                    : const Color(0xff516574),
+                                fontWeight: FontWeight.w400);
+                          }),
+                        ),
+                        child: NavigationBar(
+                          height: 60,
+                          elevation: 0,
+                          backgroundColor: chromeBlue,
+                          indicatorColor: programBlue,
+                          selectedIndex: tab,
+                          onDestinationSelected: (index) => go(index),
+                          destinations: const [
+                            NavigationDestination(
+                                icon: Icon(Icons.home_outlined, color: muted),
+                                selectedIcon:
+                                    Icon(Icons.home_rounded, color: blue),
+                                label: 'ホーム'),
+                            NavigationDestination(
+                                icon: Icon(Icons.bookmark_border_rounded,
+                                    color: muted),
+                                selectedIcon:
+                                    Icon(Icons.bookmark_rounded, color: blue),
+                                label: 'ブックマーク'),
+                            NavigationDestination(
+                                icon: Icon(Icons.edit_outlined, color: muted),
+                                selectedIcon:
+                                    Icon(Icons.edit_rounded, color: blue),
+                                label: 'ネタ帳'),
+                            NavigationDestination(
+                                icon: Icon(Icons.star_border_rounded,
+                                    color: starInk),
+                                selectedIcon:
+                                    Icon(Icons.star_rounded, color: starInk),
+                                label: '神回'),
+                          ],
+                        )))),
+        body: SafeArea(
+            bottom: false,
+            child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 940),
+                  child: loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : loadError
+                          ? Center(
+                              child: Padding(
+                                  padding: const EdgeInsets.all(20),
+                                  child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const Text(
+                                            '保存先を開けませんでした。ブラウザーの設定を確認してください。'),
+                                        TextButton(
+                                            onPressed: load,
+                                            child: const Text('再試行')),
+                                      ])))
+                          : switch (tab) {
+                              0 => home(),
+                              1 => entriesPage(memo: true),
+                              2 => entriesPage(memo: false),
+                              _ => highlightsPage(),
+                            },
+                ))),
+      );
+
+  Widget home() {
+    final recent = data.ideas
+        .where((item) =>
+            item.status == IdeaStatus.draft || item.status == IdeaStatus.spark)
+        .take(2);
+    final header = <Widget>[
+      Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.bottomLeft,
+            end: Alignment.topRight,
+            colors: [Color(0xff084369), Color(0xff196d99)],
+          ),
+          borderRadius: BorderRadius.circular(24),
+        ),
+        child: Stack(children: [
+          const Positioned.fill(
+            child: CustomPaint(painter: SignalPainter()),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(22),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('聴いて、書きとめる。',
+                  style: TextStyle(
+                      color: paper,
+                      fontSize: 25,
+                      height: 1.3,
+                      fontWeight: FontWeight.w500)),
+              const SizedBox(height: 8),
+              const Text('読まれたメールと、自分の投稿ネタを一行から。',
+                  style: TextStyle(
+                      color: Color(0xffebf7ff), fontSize: 14, height: 1.55)),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: sky,
+                      foregroundColor: ink,
+                      minimumSize: const Size(0, 44)),
+                  onPressed: () => edit(memo: true),
+                  icon: const Icon(Icons.bookmark_add_outlined, size: 19),
+                  label: const Text('ブックマークを登録')),
+              const SizedBox(height: 4),
+              FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                      backgroundColor: paper,
+                      foregroundColor: ink,
+                      minimumSize: const Size(0, 44)),
+                  onPressed: () => edit(memo: false),
+                  icon: const Icon(Icons.edit_outlined, size: 19),
+                  label: const Text('ネタを書く')),
+            ]),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 18),
+      Row(children: [
+        const Expanded(child: Text('番組', style: sectionStyle)),
+        registrationButton('番組を登録', () => nameProgram()),
+      ]),
+      const SizedBox(height: 6),
+      if (data.programs.isEmpty) const Surface(child: Text('登録した番組がここに並びます')),
+    ];
+    return orderedList<Program>(
+      header: header,
+      items: data.programs,
+      id: (item) => item.id,
+      card: (item) => Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Surface(
+              color: programBlue,
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.podcasts_rounded, color: blue),
+                  title: Text(item.name),
+                  onTap: () => openProgram(item)))),
+      reordered: (from, to) => data.copyWith(
+          programs: reorderVisible(data.programs, data.programs, from, to)),
+      footer: [
+        if (recent.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          const Text('最近の下書き', style: sectionStyle),
+          const SizedBox(height: 8),
+          for (final item in recent)
+            entryCard(item, false, showFavorite: false),
+        ]
+      ],
+    );
+  }
+
+  PopupMenuItem<String> backupOption(
+          String value, IconData icon, String label) =>
+      PopupMenuItem(
+          value: value,
+          child: Row(children: [
+            Icon(icon, color: blue, size: 19),
+            const SizedBox(width: 10),
+            Text(label, style: const TextStyle(color: ink, fontSize: 14)),
+          ]));
+
+  Widget programFilter() => Selector<String>(
+        compact: true,
+        label: '番組',
+        value: program,
+        empty: 'すべての番組',
+        options: {for (final item in data.programs) item.id: item.name},
+        onChanged: (value) => setState(() {
+          program = value;
+          segment = null;
+        }),
+      );
+
+  Widget bodySearch() => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 268),
+          child: NotebookTextField(
+              controller: search,
+              label: '本文を検索',
+              hideLabel: true,
+              leading: Icons.search,
+              onChanged: (_) => setState(() {})),
+        ),
+      );
+
+  Widget entriesPage({required bool memo}) {
+    final visible = memo
+        ? data.filterMemos(
+            program: program,
+            segment: segment,
+            keyword: search.text,
+            favoritesOnly: favoritesOnly)
+        : data.filterIdeas(
+            program: program,
+            status: status,
+            keyword: search.text,
+            favoritesOnly: favoritesOnly);
+    final header = <Widget>[
+      pageHeading(
+          memo ? 'ブックマーク' : 'ネタ帳',
+          memo ? Icons.bookmark_outline_rounded : Icons.edit_note_rounded,
+          memo ? '登録' : 'ネタを書く',
+          () => edit(memo: memo, scope: program)),
+      const SizedBox(height: 8),
+      bodySearch(),
+      const SizedBox(height: 7),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        programFilter(),
+        if (memo && program != null)
+          Selector<String>(
+              compact: true,
+              label: '場面',
+              value: segment,
+              empty: 'すべての場面',
+              options: {
+                for (final item in data.segmentsFor(program)) item.id: item.name
+              },
+              onChanged: (value) => setState(() => segment = value)),
+        if (!memo)
+          Selector<IdeaStatus>(
+              compact: true,
+              label: '投稿状態',
+              value: status,
+              empty: 'すべての状態',
+              options: {
+                for (final value in IdeaStatus.values) value: value.label
+              },
+              onChanged: (value) => setState(() => status = value)),
+      ]),
+      resultCount(visible.length),
+      if (visible.isEmpty)
+        Surface(child: Text(memo ? '該当するブックマークはありません' : '該当するネタはありません')),
+    ];
+    return orderedList<Entry>(
+        header: header,
+        items: visible,
+        id: (item) => item.id,
+        card: (item) => entryCard(item, memo),
+        reordered: (from, to) => memo
+            ? data.copyWith(
+                memos: reorderVisible(data.memos, visible, from, to))
+            : data.copyWith(
+                ideas: reorderVisible(data.ideas, visible, from, to)));
+  }
+
+  Widget highlightsPage() {
+    final entries = data
+        .filterMemos(program: program, keyword: search.text)
+        .where((item) => item.highlight)
+        .toList();
+    return orderedList<Entry>(
+      header: [
+        pageHeading('神回', Icons.star_outline_rounded, '登録',
+            () => edit(memo: true, scope: program, highlight: true)),
+        const SizedBox(height: 8),
+        bodySearch(),
+        const SizedBox(height: 7),
+        Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: programFilter()),
+        const SizedBox(height: 10),
+        resultCount(entries.length, showFavorite: false),
+        const SizedBox(height: 8),
+        if (entries.isEmpty) Surface(child: Text('該当する神回はありません')),
+      ],
+      items: entries,
+      id: (item) => item.id,
+      card: (item) => entryCard(item, true, showFavorite: false),
+      reordered: (from, to) =>
+          data.copyWith(memos: reorderVisible(data.memos, entries, from, to)),
+    );
+  }
+
+  Widget pageHeading(
+      String title, IconData icon, String action, VoidCallback onPressed) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      decoration: BoxDecoration(
+        color: const Color(0xffedf8fe),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: line),
+      ),
+      child: Row(children: [
+        Container(
+          width: 27,
+          height: 27,
+          decoration: BoxDecoration(
+            color: const Color(0xffd4edfa),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, size: 17, color: blue),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5)),
+        ),
+        const SizedBox(width: 10),
+        registrationButton(action, onPressed),
+      ]),
+    );
+  }
+
+  Widget registrationButton(String label, VoidCallback onPressed) =>
+      FilledButton.icon(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: registrationBlue,
+          foregroundColor: ink,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+        ),
+        icon: const Icon(Icons.add, size: 17),
+        label: Text(label),
+      );
+
+  String entryLocation(Entry item) => [
+        data.programName(item.programId) ?? '番組未定',
+        if (data.segmentName(item.segmentId) case final name?) name,
+        if (item.airDate.isNotEmpty) item.airDate,
+        if (item.marker.isNotEmpty) item.marker,
+      ].join('　');
+
+  Widget entryCard(Entry item, bool memo, {bool showFavorite = true}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 9),
+        child: Surface(
+          color: inputBlue,
+          padding: EdgeInsets.zero,
+          child: Row(children: [
+            Expanded(
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(15)),
+                dense: true,
+                title: Text(item.body,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                    [entryLocation(item), if (!memo) item.status.label]
+                        .join('　'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: muted)),
+                onTap: () => openEntry(item.id, memo),
+              ),
+            ),
+            if (showFavorite)
+              favoriteButton(item.favorite, () => favoriteEntry(item, memo)),
+            const SizedBox(width: 4),
+          ]),
+        ),
+      );
+
+  Future<void> openEntry(String id, bool memo) async {
+    final item = (memo ? data.memos : data.ideas)
+        .where((entry) => entry.id == id)
+        .firstOrNull;
+    if (item == null) return;
+    final saved = await Navigator.of(context).push(MaterialPageRoute<Entry>(
+      builder: (detailContext) => EntryEditor(
+        data: data,
+        memo: memo,
+        existing: item,
+        onSave: (entry) => saveEntry(entry, memo: memo, creating: false),
+        onCopy: (body) => copyBody(body),
+        onDelete: () => remove(item, memo),
+        onSource: item.sourceMemoId == null ? null : () => openSource(item),
+      ),
+    ));
+    if (saved != null && mounted) notice('保存しました');
+  }
+}
+
+const sectionStyle = TextStyle(fontSize: 21, fontWeight: FontWeight.w500);
+
+class SignalPainter extends CustomPainter {
+  const SignalPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width + 10, size.height * 0.74);
+    final ring = Paint()
+      ..color = const Color(0x36c8e8f7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.5;
+    for (final radius in [42.0, 72.0, 103.0, 134.0]) {
+      canvas.drawCircle(center, radius, ring);
+    }
+  }
+
+  @override
+  bool shouldRepaint(SignalPainter oldDelegate) => false;
+}
+
+class Surface extends StatelessWidget {
+  const Surface(
+      {super.key,
+      required this.child,
+      this.color = paper,
+      this.padding = const EdgeInsets.all(15)});
+  final Widget child;
+  final Color color;
+  final EdgeInsets padding;
+  @override
+  Widget build(BuildContext context) => Material(
+        color: color,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+            side: const BorderSide(color: line)),
+        child: Padding(padding: padding, child: child),
+      );
+}
+
+class Selector<T> extends StatelessWidget {
+  const Selector(
+      {super.key,
+      this.value,
+      required this.label,
+      required this.empty,
+      required this.options,
+      required this.onChanged,
+      this.allowEmpty = true,
+      this.compact = false,
+      this.firstOption});
+  final T? value;
+  final String label;
+  final String empty;
+  final Map<T, String> options;
+  final ValueChanged<T?> onChanged;
+  final bool allowEmpty;
+  final bool compact;
+  final T? firstOption;
+
+  @override
+  Widget build(BuildContext context) {
+    final choices = <T?, String>{
+      if (firstOption != null && options.containsKey(firstOption))
+        firstOption: options[firstOption]!,
+      if (allowEmpty) null: empty,
+      for (final option in options.entries)
+        if (option.key != firstOption) option.key: option.value,
+    };
+    final field = Theme(
+      data: Theme.of(context).copyWith(
+        buttonTheme: ButtonTheme.of(context).copyWith(alignedDropdown: true),
+        focusColor: programBlue,
+        hoverColor: programBlue,
+        highlightColor: programBlue,
+      ),
+      child: DropdownButtonFormField<T>(
+        key: ValueKey((label, value)),
+        value: value,
+        isExpanded: true,
+        elevation: 2,
+        dropdownColor: const Color(0xfff3faff),
+        borderRadius: BorderRadius.circular(12),
+        icon: const Icon(Icons.keyboard_arrow_down_rounded, color: blue),
+        style: compact
+            ? const TextStyle(
+                fontFamily: 'Notebook Sans', fontSize: 13, color: ink)
+            : null,
+        decoration: InputDecoration(
+            labelText: label,
+            isDense: true,
+            contentPadding: compact
+                ? const EdgeInsets.symmetric(horizontal: 9, vertical: 6)
+                : null),
+        hint: Text(empty, maxLines: 1, overflow: TextOverflow.ellipsis),
+        selectedItemBuilder: (context) => [
+          for (final title in choices.values)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        items: [
+          for (final choice in choices.entries)
+            DropdownMenuItem<T>(
+              value: choice.key,
+              child: Row(children: [
+                Expanded(
+                  child: Text(choice.value,
+                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                ),
+                if (choice.key == value) ...[
+                  const SizedBox(width: 8),
+                  const Icon(Icons.check_rounded, color: blue, size: 18),
+                ],
+              ]),
+            ),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+    return compact
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 142), child: field)
+        : field;
+  }
+}
+
+String? requiredText(String? value) =>
+    value == null || value.trim().isEmpty ? '入力してください' : null;
+const saveError = '保存できませんでした。入力を残しています。別のタブで編集中の場合はそちらを確認してください。';
+
+class NameEditor<T> extends StatefulWidget {
+  const NameEditor(
+      {super.key,
+      required this.title,
+      required this.fieldLabel,
+      this.initial,
+      required this.onSave});
+  final String title;
+  final String fieldLabel;
+  final String? initial;
+  final Future<T?> Function(String) onSave;
+  @override
+  State<NameEditor<T>> createState() => _NameEditorState<T>();
+}
+
+class _NameEditorState<T> extends State<NameEditor<T>> {
+  final form = GlobalKey<FormState>();
+  late final name = NotebookEditingController(text: widget.initial);
+  bool busy = false;
+  bool failed = false;
+
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (busy || !form.currentState!.validate()) return;
+    setState(() {
+      busy = true;
+      failed = false;
+    });
+    final result = await widget.onSave(name.text.trim());
+    if (!mounted) return;
+    if (result != null) {
+      Navigator.pop(context, result);
+    } else {
+      setState(() {
+        busy = false;
+        failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+      canPop: !busy,
+      child: AlertDialog(
+        scrollable: true,
+        title: Text(widget.title),
+        content: SizedBox(
+            width: 380,
+            child: Form(
+                key: form,
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  NotebookTextField(
+                      controller: name,
+                      label: widget.fieldLabel,
+                      validator: requiredText,
+                      onFieldSubmitted: (_) => save()),
+                  if (failed)
+                    const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(saveError)),
+                ]))),
+        actions: [
+          TextButton(
+              onPressed: busy ? null : () => Navigator.pop(context),
+              child: const Text('キャンセル')),
+          FilledButton(
+              onPressed: busy ? null : save, child: Text(busy ? '保存中…' : '保存')),
+        ],
+      ));
+}
+
+class EntryEditor extends StatefulWidget {
+  const EntryEditor(
+      {super.key,
+      required this.data,
+      required this.memo,
+      this.scope,
+      this.existing,
+      this.highlight = false,
+      required this.onSave,
+      this.onCopy,
+      this.onDelete,
+      this.onSource});
+  final NotebookData data;
+  final bool memo;
+  final String? scope;
+  final Entry? existing;
+  final bool highlight;
+  final Future<bool> Function(Entry) onSave;
+  final ValueChanged<String>? onCopy;
+  final Future<bool> Function()? onDelete;
+  final VoidCallback? onSource;
+
+  @override
+  State<EntryEditor> createState() => _EntryEditorState();
+}
+
+class _EntryEditorState extends State<EntryEditor> {
+  final form = GlobalKey<FormState>();
+  late final body = NotebookEditingController(text: widget.existing?.body);
+  late final insight =
+      NotebookEditingController(text: widget.existing?.insight);
+  late String date = widget.existing?.airDate ?? '';
+  late String marker = widget.existing?.marker ?? '';
+  late String? program = widget.existing != null
+      ? widget.existing!.programId
+      : widget.scope ??
+          (widget.memo && widget.data.programs.length == 1
+              ? widget.data.programs.single.id
+              : null);
+  late String? segment = widget.existing != null
+      ? widget.existing!.segmentId
+      : widget.data.episodeFor(program);
+  late IdeaStatus status = widget.existing?.status ?? IdeaStatus.spark;
+  late bool highlight = widget.existing?.highlight ?? widget.highlight;
+  bool busy = false;
+  bool failed = false;
+  bool missingProgram = false;
+
+  @override
+  void dispose() {
+    body.dispose();
+    insight.dispose();
+    super.dispose();
+  }
+
+  Future<void> save() async {
+    if (busy || !form.currentState!.validate()) return;
+    if (widget.memo && program == null) {
+      setState(() => missingProgram = true);
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      busy = true;
+      failed = false;
+    });
+    final previous = widget.existing;
+    final entry = Entry(
+        id: previous?.id ?? newId(),
+        body: body.text.trim(),
+        programId: program,
+        segmentId: segment,
+        tags: previous?.tags ?? const [],
+        insight: insight.text.trim(),
+        airDate: date,
+        marker: marker,
+        url: previous?.url ?? '',
+        status: status,
+        favorite: previous?.favorite ?? false,
+        highlight: widget.memo && highlight,
+        sourceMemoId: previous?.sourceMemoId);
+    final saved = await widget.onSave(entry);
+    if (!mounted) return;
+    if (saved) {
+      Navigator.pop(context, entry);
+    } else {
+      setState(() {
+        busy = false;
+        failed = true;
+      });
+    }
+  }
+
+  Future<void> delete() async {
+    if (busy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => busy = true);
+    final deleted = await widget.onDelete!();
+    if (!mounted) return;
+    if (deleted) {
+      Navigator.pop(context);
+    } else {
+      setState(() => busy = false);
+    }
+  }
+
+  Future<void> pickBroadcastDate() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final saved = DateTime.tryParse(date);
+    final result = await showDialog<DateTime>(
+        context: context,
+        builder: (context) => BroadcastCalendar(
+            initial:
+                saved != null && saved.year >= 1 ? saved : DateTime.now()));
+    if (!mounted || result == null) return;
+    setState(() => date = result.toIso8601String().split('T').first);
+  }
+
+  Future<void> pickMarker() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final result = await showDialog<String>(
+        context: context, builder: (context) => MarkerPicker(initial: marker));
+    if (mounted && result != null) setState(() => marker = result);
+  }
+
+  Widget pickerField(String label, String value, String? hint, IconData icon,
+          VoidCallback onTap,
+          {VoidCallback? clear}) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(label, style: fieldLabelStyle),
+        const SizedBox(height: 4),
+        Surface(
+            color: inputBlue,
+            padding: EdgeInsets.zero,
+            child: ListTile(
+                dense: true,
+                leading: Tooltip(message: label, child: Icon(icon, size: 19)),
+                title: value.isNotEmpty
+                    ? Text(value)
+                    : hint != null
+                        ? Text(hint)
+                        : null,
+                onTap: busy ? null : onTap,
+                trailing: clear == null
+                    ? null
+                    : IconButton(
+                        tooltip: '$labelをクリア',
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        onPressed: busy ? null : clear))),
+      ]);
+
+  Widget editorForm() => Form(
+      key: form,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          NotebookTextField(
+              controller: body,
+              label: widget.memo ? '一行の要約' : 'ネタ本文',
+              minLines: widget.memo ? 1 : 2,
+              maxLines: widget.memo ? 1 : 5,
+              validator: requiredText),
+          const SizedBox(height: 10),
+          Selector<String>(
+              label: '番組',
+              empty: widget.memo ? '番組を選ぶ' : '番組未定',
+              value: program,
+              options: {
+                for (final item in widget.data.programs) item.id: item.name
+              },
+              onChanged: (value) => setState(() {
+                    program = value;
+                    missingProgram = false;
+                    segment = widget.data.episodeFor(value);
+                  })),
+          if (missingProgram) const Text('番組を選んでください'),
+          if (program != null) ...[
+            const SizedBox(height: 9),
+            Selector<String>(
+                label: '場面',
+                empty: 'コーナー未定',
+                value: segment,
+                firstOption: widget.data.episodeFor(program),
+                options: {
+                  for (final item in widget.data.segmentsFor(program))
+                    item.id: item.name
+                },
+                onChanged: (value) => setState(() => segment = value)),
+          ],
+          const SizedBox(height: 9),
+          if (widget.memo) ...[
+            Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilterChip(
+                    avatar: Icon(
+                        highlight
+                            ? Icons.star_rounded
+                            : Icons.star_border_rounded,
+                        size: 18,
+                        color: starInk),
+                    selected: highlight,
+                    showCheckmark: false,
+                    selectedColor: starTint,
+                    onSelected: busy
+                        ? null
+                        : (value) => setState(() => highlight = value),
+                    label: const Text('神回に登録'))),
+            pickerField('放送日', date, 'カレンダーから選ぶ', Icons.calendar_today_outlined,
+                pickBroadcastDate,
+                clear: date.isEmpty ? null : () => setState(() => date = '')),
+            const SizedBox(height: 9),
+            NotebookTextField(
+                controller: insight,
+                label: 'どこが面白かったか',
+                minLines: 2,
+                maxLines: 4),
+            const SizedBox(height: 9),
+            pickerField(
+                '時刻の目印', marker, null, Icons.schedule_rounded, pickMarker),
+          ] else
+            Selector<IdeaStatus>(
+                label: '投稿状態',
+                empty: '思いつき',
+                allowEmpty: false,
+                value: status,
+                options: {
+                  for (final value in IdeaStatus.values) value: value.label
+                },
+                onChanged: (value) =>
+                    setState(() => status = value ?? IdeaStatus.spark)),
+          if (widget.existing?.url case final source?
+              when source.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            SelectableText('出典　$source', style: const TextStyle(color: muted)),
+          ],
+          if (widget.onSource != null)
+            Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                    onPressed: widget.onSource, child: const Text('参照元を見る'))),
+          if (failed)
+            const Padding(
+                padding: EdgeInsets.only(top: 8), child: Text(saveError)),
+        ],
+      ));
+
+  Widget saveButton() => FilledButton(
+      onPressed: busy ? null : save, child: Text(busy ? '保存中…' : '保存'));
+
+  @override
+  Widget build(BuildContext context) {
+    final previous = widget.existing;
+    return PopScope(
+        canPop: !busy,
+        child: previous == null
+            ? AlertDialog(
+                scrollable: true,
+                insetPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                title: Text(widget.memo ? 'ブックマークを登録' : 'ネタを書く'),
+                content: SizedBox(width: 410, child: editorForm()),
+                actions: [
+                    TextButton(
+                        onPressed: busy ? null : () => Navigator.pop(context),
+                        child: const Text('キャンセル')),
+                    saveButton()
+                  ])
+            : Scaffold(
+                appBar: AppBar(
+                    toolbarHeight: 49,
+                    backgroundColor: chromeBlue,
+                    title: Text(previous.body,
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                    actions: [
+                      TextButton(
+                          onPressed:
+                              busy ? null : () => widget.onCopy!(body.text),
+                          child: const Text('コピー')),
+                      IconButton(
+                          tooltip: '削除',
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          onPressed: busy ? null : delete),
+                    ]),
+                body: SafeArea(
+                    child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: ListView(
+                              padding: const EdgeInsets.all(16),
+                              children: [
+                                editorForm(),
+                                const SizedBox(height: 12),
+                                Align(
+                                    alignment: AlignmentDirectional.centerEnd,
+                                    child: saveButton()),
+                              ]),
+                        ))),
+              ));
+  }
+}
+
+const fieldLabelStyle = TextStyle(color: ink, fontWeight: FontWeight.w600);
+
+class NotebookEditingController extends TextEditingController {
+  NotebookEditingController({super.text});
+
+  @override
+  set value(TextEditingValue incoming) {
+    final selection = incoming.selection;
+    final composing = incoming.composing;
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        incoming.isComposingRangeValid &&
+        !composing.isCollapsed &&
+        selection.isCollapsed &&
+        selection.extentOffset == composing.end &&
+        incoming.text.codeUnitAt(composing.end - 1) != 0x0A) {
+      // The Flutter web editor sends a UTF-16 offset without line affinity.
+      // At a soft wrap, keep the caret beside the last composing character.
+      incoming = incoming.copyWith(
+        selection: selection.copyWith(affinity: TextAffinity.upstream),
+      );
+    }
+    super.value = incoming;
+  }
+}
+
+class NotebookTextField extends StatelessWidget {
+  const NotebookTextField(
+      {super.key,
+      required this.controller,
+      required this.label,
+      this.minLines = 1,
+      this.maxLines = 1,
+      this.hideLabel = false,
+      this.leading,
+      this.validator,
+      this.onChanged,
+      this.onFieldSubmitted});
+  final TextEditingController controller;
+  final String label;
+  final int minLines;
+  final int maxLines;
+  final bool hideLabel;
+  final IconData? leading;
+  final FormFieldValidator<String>? validator;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onFieldSubmitted;
+
+  @override
+  Widget build(BuildContext context) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!hideLabel) ...[
+          Text(label, style: fieldLabelStyle),
+          const SizedBox(height: 4)
+        ],
+        Focus(
+            onFocusChange: (focused) {
+              if (!focused || hideLabel) return;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (context.mounted)
+                  Scrollable.ensureVisible(context,
+                      alignment: 0.14,
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOut);
+              });
+            },
+            child: Semantics(
+                label: label,
+                child: ScrollConfiguration(
+                    behavior: const MaterialScrollBehavior()
+                        .copyWith(scrollbars: false),
+                    child: TextFormField(
+                      controller: controller,
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      spellCheckConfiguration:
+                          const SpellCheckConfiguration.disabled(),
+                      minLines: minLines,
+                      maxLines: maxLines,
+                      textInputAction: maxLines == 1
+                          ? TextInputAction.done
+                          : TextInputAction.newline,
+                      style: const TextStyle(fontSize: 16, height: 1.35),
+                      scrollPadding: const EdgeInsets.fromLTRB(14, 24, 14, 40),
+                      decoration: InputDecoration(
+                          hintText: hideLabel ? label : null,
+                          prefixIcon:
+                              leading == null ? null : Icon(leading, size: 18),
+                          prefixIconConstraints:
+                              const BoxConstraints(minWidth: 33),
+                          isDense: true),
+                      validator: validator,
+                      onChanged: onChanged,
+                      onFieldSubmitted: onFieldSubmitted,
+                    )))),
+      ]);
+}
+
+class NotebookScrollBehavior extends MaterialScrollBehavior {
+  const NotebookScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices =>
+      {...super.dragDevices, PointerDeviceKind.mouse};
+
+  @override
+  Widget buildScrollbar(
+          BuildContext context, Widget child, ScrollableDetails details) =>
+      details.direction == AxisDirection.down
+          ? Scrollbar(controller: details.controller, child: child)
+          : child;
+}
