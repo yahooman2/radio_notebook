@@ -921,13 +921,8 @@ class _NotebookState extends State<Notebook> {
         ]),
       ),
       const SizedBox(height: 18),
-      Row(children: [
-        const Text('番組', style: sectionStyle),
-        const SizedBox(width: 8),
-        Text('${data.programs.length}件', style: const TextStyle(color: muted)),
-        const Spacer(),
-        registrationButton('番組を登録', () => nameProgram()),
-      ]),
+      pageHeading('番組', Icons.podcasts_rounded, '番組を登録', () => nameProgram(),
+          count: data.programs.length),
       const SizedBox(height: 6),
       if (data.programs.isEmpty) const Surface(child: Text('登録した番組がここに並びます')),
     ];
@@ -1007,44 +1002,40 @@ class _NotebookState extends State<Notebook> {
             keyword: search.text,
             favoritesOnly: favoritesOnly);
     final visible = entryOrder?.apply(filtered) ?? filtered;
-    final header = <Widget>[
-      pageHeading(
-          memo ? 'ブックマーク' : 'ネタ帳',
-          memo ? Icons.bookmark_outline_rounded : Icons.edit_note_rounded,
-          memo ? '登録' : 'ネタを書く',
-          () => edit(memo: memo, scope: program)),
-      const SizedBox(height: 8),
-      bodySearch(),
-      const SizedBox(height: 7),
-      Wrap(spacing: 6, runSpacing: 6, children: [
-        programFilter(),
-        if (memo && program != null)
-          Selector<String>(
-              compact: true,
-              label: '場面',
-              value: segment,
-              empty: 'すべての場面',
-              options: {
-                for (final item in data.segmentsFor(program)) item.id: item.name
-              },
-              onChanged: (value) => setState(() => segment = value)),
-        if (!memo)
-          Selector<IdeaStatus>(
-              compact: true,
-              label: '投稿状態',
-              value: status,
-              empty: 'すべての状態',
-              options: {
-                for (final value in IdeaStatus.values) value: value.label
-              },
-              onChanged: (value) => setState(() => status = value)),
-      ]),
-      resultCount(visible.length),
-      if (visible.isEmpty)
-        Surface(child: Text(memo ? '該当するブックマークはありません' : '該当するネタはありません')),
-    ];
     return orderedList<Entry>(
-        header: header,
+        header: entryListHeader(
+          heading: pageHeading(
+              memo ? 'ブックマーク' : 'ネタ帳',
+              memo ? Icons.bookmark_outline_rounded : Icons.edit_note_rounded,
+              memo ? '登録' : 'ネタを書く',
+              () => edit(memo: memo, scope: program)),
+          filters: [
+            programFilter(),
+            if (memo && program != null)
+              Selector<String>(
+                  compact: true,
+                  label: '場面',
+                  value: segment,
+                  empty: 'すべての場面',
+                  options: {
+                    for (final item in data.segmentsFor(program))
+                      item.id: item.name
+                  },
+                  onChanged: (value) => setState(() => segment = value)),
+            if (!memo)
+              Selector<IdeaStatus>(
+                  compact: true,
+                  label: '投稿状態',
+                  value: status,
+                  empty: 'すべての状態',
+                  options: {
+                    for (final value in IdeaStatus.values) value: value.label
+                  },
+                  onChanged: (value) => setState(() => status = value)),
+          ],
+          count: visible.length,
+          emptyMessage: memo ? '該当するブックマークはありません' : '該当するネタはありません',
+        ),
         items: visible,
         allowReordering: entryOrder == null,
         id: (item) => item.id,
@@ -1063,20 +1054,14 @@ class _NotebookState extends State<Notebook> {
         .toList();
     final entries = entryOrder?.apply(filtered) ?? filtered;
     return orderedList<Entry>(
-      header: [
-        pageHeading('神回', Icons.star_outline_rounded, '登録',
+      header: entryListHeader(
+        heading: pageHeading('神回', Icons.star_outline_rounded, '登録',
             () => edit(memo: true, scope: program, highlight: true)),
-        const SizedBox(height: 8),
-        bodySearch(),
-        const SizedBox(height: 7),
-        Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: programFilter()),
-        const SizedBox(height: 10),
-        resultCount(entries.length, showFavorite: false),
-        const SizedBox(height: 8),
-        if (entries.isEmpty) Surface(child: Text('該当する神回はありません')),
-      ],
+        filters: [programFilter()],
+        count: entries.length,
+        emptyMessage: '該当する神回はありません',
+        showFavorite: false,
+      ),
       items: entries,
       allowReordering: entryOrder == null,
       id: (item) => item.id,
@@ -1087,34 +1072,60 @@ class _NotebookState extends State<Notebook> {
     );
   }
 
+  List<Widget> entryListHeader({
+    required Widget heading,
+    required List<Widget> filters,
+    required int count,
+    required String emptyMessage,
+    bool showFavorite = true,
+  }) =>
+      [
+        heading,
+        const SizedBox(height: 8),
+        bodySearch(),
+        const SizedBox(height: 7),
+        Wrap(spacing: 6, runSpacing: 6, children: filters),
+        resultCount(count, showFavorite: showFavorite),
+        if (count == 0) Surface(child: Text(emptyMessage)),
+      ];
+
   Widget pageHeading(
-      String title, IconData icon, String action, VoidCallback onPressed) {
+      String title, IconData icon, String action, VoidCallback onPressed,
+      {int? count}) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
         color: const Color(0xffedf8fe),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: line),
       ),
       child: Row(children: [
         Container(
-          width: 27,
-          height: 27,
+          width: 24,
+          height: 24,
           decoration: BoxDecoration(
             color: const Color(0xffd4edfa),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
           ),
-          child: Icon(icon, size: 17, color: blue),
+          child: Icon(icon, size: 15, color: blue),
         ),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.5)),
+          child: Row(children: [
+            Flexible(
+                child: Text(title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4))),
+            if (count != null) ...[
+              const SizedBox(width: 7),
+              Text('$count件',
+                  style: const TextStyle(color: muted, fontSize: 13)),
+            ],
+          ]),
         ),
         const SizedBox(width: 10),
         registrationButton(action, onPressed),
@@ -1199,7 +1210,7 @@ class _NotebookState extends State<Notebook> {
   }
 }
 
-const sectionStyle = TextStyle(fontSize: 21, fontWeight: FontWeight.w500);
+const sectionStyle = TextStyle(fontSize: 19, fontWeight: FontWeight.w500);
 
 Widget scoreBadge(int score) => DecoratedBox(
       decoration: BoxDecoration(
