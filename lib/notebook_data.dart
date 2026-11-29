@@ -45,6 +45,8 @@ class Entry {
     this.status = IdeaStatus.spark,
     this.favorite = false,
     this.highlight = false,
+    this.score,
+    this.createdAt,
   });
 
   final String id;
@@ -60,19 +62,38 @@ class Entry {
   final IdeaStatus status;
   final bool favorite;
   final bool highlight;
+  final int? score;
+  final DateTime? createdAt;
+
+  DateTime? get registrationTime {
+    if (createdAt != null) return createdAt;
+    // Older app-generated IDs encode the registration timestamp.
+    if (!RegExp(r'^[0-9a-z]{10,11}$').hasMatch(id)) return null;
+    final micros = int.tryParse(id, radix: 36);
+    if (micros == null ||
+        micros < 946684800000000 ||
+        micros >= 4102444800000000) return null;
+    return DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
+  }
 
   Entry withStatus(IdeaStatus value) => _copy(status: value);
 
   Entry withoutSource() => _copy(clearSource: true);
 
+  Entry withoutProgram() => _copy(clearProgram: true);
+
   Entry toggleFavorite() => _copy(favorite: !favorite);
 
-  Entry _copy({IdeaStatus? status, bool clearSource = false, bool? favorite}) =>
+  Entry _copy(
+          {IdeaStatus? status,
+          bool clearSource = false,
+          bool clearProgram = false,
+          bool? favorite}) =>
       Entry(
         id: id,
         body: body,
-        programId: programId,
-        segmentId: segmentId,
+        programId: clearProgram ? null : programId,
+        segmentId: clearProgram ? null : segmentId,
         tags: tags,
         insight: insight,
         airDate: airDate,
@@ -82,6 +103,8 @@ class Entry {
         status: status ?? this.status,
         favorite: favorite ?? this.favorite,
         highlight: highlight,
+        score: score,
+        createdAt: createdAt,
       );
 
   Map<String, Object?> toJson() => {
@@ -98,6 +121,9 @@ class Entry {
         'status': status.name,
         'favorite': favorite,
         'highlight': highlight,
+        if (score != null) 'score': score,
+        if (createdAt != null)
+          'createdAt': createdAt!.toUtc().toIso8601String(),
       };
 }
 
@@ -211,6 +237,24 @@ class NotebookData {
             .toList(),
       );
 
+  NotebookData removeProgram(String id) {
+    final removed = memos
+        .where((item) => item.programId == id)
+        .map((item) => item.id)
+        .toSet();
+    return copyWith(
+      programs: programs.where((item) => item.id != id).toList(),
+      segments: segments.where((item) => item.programId != id).toList(),
+      memos: memos.where((item) => !removed.contains(item.id)).toList(),
+      ideas: ideas.map((item) {
+        final kept = item.programId == id ? item.withoutProgram() : item;
+        return removed.contains(kept.sourceMemoId)
+            ? kept.withoutSource()
+            : kept;
+      }).toList(),
+    );
+  }
+
   String encode() => const JsonEncoder.withIndent('  ').convert({
         'schemaVersion': 1,
         'programs': programs,
@@ -308,6 +352,16 @@ class NotebookData {
     final url = _string(item['url']);
     if (!validDate(airDate) || !validUrl(url))
       throw const FormatException('日付または出典URLが正しくありません');
+    final score = item['score'];
+    if (score != null && (score is! int || score < 0 || score > 100)) {
+      throw const FormatException('点数は0〜100の整数で指定してください');
+    }
+    final rawCreatedAt = item['createdAt'];
+    final createdAt =
+        rawCreatedAt is String ? DateTime.tryParse(rawCreatedAt) : null;
+    if (rawCreatedAt != null && createdAt == null) {
+      throw const FormatException('登録日時が正しくありません');
+    }
     return Entry(
       id: _required(item['id']),
       body: _required(item['body']),
@@ -322,6 +376,8 @@ class NotebookData {
       url: url,
       favorite: _flag(item, 'favorite'),
       highlight: memo && _flag(item, 'highlight'),
+      score: memo ? score as int? : null,
+      createdAt: createdAt,
     );
   }
 }
