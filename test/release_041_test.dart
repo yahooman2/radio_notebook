@@ -95,8 +95,7 @@ void main() {
             matching: find.byWidgetPredicate((widget) =>
                 widget is Container &&
                 (widget.decoration is BoxDecoration) &&
-                (widget.decoration! as BoxDecoration).color ==
-                    const Color(0xffedf8fe)))
+                (widget.decoration! as BoxDecoration).color == chromeBlue))
         .first;
     final headingSize = tester.getSize(homeHeading);
     final positions = <(Offset, Rect)>[];
@@ -112,17 +111,15 @@ void main() {
               matching: find.byWidgetPredicate((widget) =>
                   widget is Container &&
                   (widget.decoration is BoxDecoration) &&
-                  (widget.decoration! as BoxDecoration).color ==
-                      const Color(0xffedf8fe)))
+                  (widget.decoration! as BoxDecoration).color == chromeBlue))
           .first;
       expect(tester.getSize(heading), headingSize);
       expect(
           tester
               .widget<Text>(
                   find.descendant(of: heading, matching: find.text(tab)))
-              .style!
-              .fontSize,
-          16);
+              .style,
+          headingStyle);
       final emptyFrame =
           find.ancestor(of: find.text(message), matching: find.byType(Surface));
       positions.add(
@@ -192,6 +189,10 @@ void main() {
     expect(NotebookData.decode(storage.value!).memo(legacy.id)!.score, 0);
     await tapVisible(tester, find.text(legacy.body));
     await tapVisible(tester, find.widgetWithText(TextButton, '0点'));
+    expect(find.widgetWithText(AlertDialog, '点数'), findsOneWidget);
+    expect(find.text('百の位'), findsNothing);
+    expect(find.text('十の位'), findsNothing);
+    expect(find.text('一の位'), findsNothing);
     final tens = find.byKey(const ValueKey('十の位'));
     final ones = find.byKey(const ValueKey('一の位'));
     tester.widget<CupertinoPicker>(tens).scrollController!.jumpToItem(7);
@@ -245,6 +246,7 @@ void main() {
           programId: 'p',
           highlight: true,
           score: 0,
+          airDate: '2026-11-27',
           createdAt: DateTime.utc(2026, 11, 28),
           favorite: true),
       Entry(
@@ -253,6 +255,7 @@ void main() {
           programId: 'p',
           highlight: true,
           score: 100,
+          airDate: '2026-11-26',
           createdAt: DateTime.utc(2026, 11, 29)),
     ], ideas: []).encode());
     await boot(tester, storage);
@@ -262,11 +265,7 @@ void main() {
     Future<void> select(String label) async {
       await tapVisible(tester, find.byTooltip('並び替え'));
       expect(find.text('手動の並び順'), findsNothing);
-      await tapVisible(
-          tester,
-          find.descendant(
-              of: find.byType(PopupMenuItem<EntryOrder>),
-              matching: find.text(label)));
+      await tapVisible(tester, find.widgetWithText(ListTile, label));
       expect(find.widgetWithText(InputChip, label), findsOneWidget);
     }
 
@@ -288,6 +287,12 @@ void main() {
         lessThan(tester.getCenter(find.byTooltip('お気に入りのみ')).dx));
     await select('登録日時が新しい順');
     expect(top('高い点の記録'), lessThan(top('低い点の記録')));
+    await select('放送日が新しい順');
+    expect(top('低い点の記録'), lessThan(top('高い点の記録')));
+    expect(top('高い点の記録'), lessThan(top('未採点の記録')));
+    await select('放送日が古い順');
+    expect(top('高い点の記録'), lessThan(top('低い点の記録')));
+    expect(top('低い点の記録'), lessThan(top('未採点の記録')));
     await tapVisible(tester, find.byTooltip('お気に入りのみ'));
     expect(find.text('高い点の記録'), findsNothing);
     expect(find.text('低い点の記録'), findsOneWidget);
@@ -295,6 +300,7 @@ void main() {
     await tapVisible(tester, find.byTooltip('並び替え'));
     expect(find.text('登録日時が新しい順'), findsOneWidget);
     expect(find.text('点数が高い順'), findsNothing);
+    expect(find.text('放送日が新しい順'), findsNothing);
   });
 
   testWidgets('iOS composition caret stays beside the character at a soft wrap',

@@ -21,6 +21,13 @@ const paper = Colors.white;
 const inputBlue = Color(0xfff3faff);
 const line = Color(0xffd2e7f4);
 const chromeBlue = Color(0xffa9d9ef);
+const headingStyle = TextStyle(
+  color: ink,
+  fontFamily: 'Notebook Rounded',
+  fontFamilyFallback: ['Hiragino Maru Gothic ProN', 'Notebook Sans'],
+  fontSize: 16,
+  fontWeight: FontWeight.w500,
+);
 const programBlue = Color(0xffe4f5fd);
 const heartPink = Color(0xffd63a72);
 const heartTint = Color(0xffffedf4);
@@ -30,6 +37,8 @@ const starTint = Color(0xfffff2d6);
 enum EntryOrder {
   newest('登録日時が新しい順'),
   oldest('登録日時が古い順'),
+  latestBroadcast('放送日が新しい順'),
+  earliestBroadcast('放送日が古い順'),
   highest('点数が高い順'),
   lowest('点数が低い順');
 
@@ -44,6 +53,8 @@ enum EntryOrder {
         final result = switch (this) {
           newest => _compare(a.registrationTime, b.registrationTime, true),
           oldest => _compare(a.registrationTime, b.registrationTime, false),
+          latestBroadcast => _compare(_broadcast(a), _broadcast(b), true),
+          earliestBroadcast => _compare(_broadcast(a), _broadcast(b), false),
           highest => _compare<num>(a.score, b.score, true),
           lowest => _compare<num>(a.score, b.score, false),
         };
@@ -51,6 +62,9 @@ enum EntryOrder {
       });
     return rows.map((row) => row.$2).toList();
   }
+
+  static String? _broadcast(Entry item) =>
+      item.airDate.isEmpty ? null : item.airDate;
 
   static int _compare<T extends Comparable<T>>(T? a, T? b, bool descending) {
     if (a == null) return b == null ? 0 : 1;
@@ -406,27 +420,11 @@ class _NotebookState extends State<Notebook> {
               : null,
         ),
       ),
-      PopupMenuButton<EntryOrder>(
+      IconButton(
         tooltip: '並び替え',
-        color: inputBlue,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        position: PopupMenuPosition.under,
         icon:
             Icon(Icons.sort_rounded, color: entryOrder == null ? muted : blue),
-        onSelected: (value) => setState(() => orders[tab] = value),
-        itemBuilder: (context) => [
-          for (final order in EntryOrder.values
-              .take(showFavorite ? 2 : EntryOrder.values.length))
-            PopupMenuItem(
-              value: order,
-              child: Row(children: [
-                Expanded(child: Text(order.label)),
-                if (order == entryOrder)
-                  const Icon(Icons.check_rounded, color: blue, size: 18),
-              ]),
-            ),
-        ],
+        onPressed: showSortOptions,
       ),
       if (showFavorite)
         IconButton(
@@ -439,6 +437,57 @@ class _NotebookState extends State<Notebook> {
               const Icon(Icons.favorite_rounded, color: heartPink, size: 20),
         ),
     ]);
+  }
+
+  Future<void> showSortOptions() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final currentTab = tab;
+    final selected = await showModalBottomSheet<EntryOrder>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 460),
+      backgroundColor: paper,
+      builder: (sheet) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final order in [
+                EntryOrder.newest,
+                EntryOrder.oldest,
+                if (currentTab == 1) ...[
+                  EntryOrder.latestBroadcast,
+                  EntryOrder.earliestBroadcast,
+                ],
+                if (currentTab == 3) ...[
+                  EntryOrder.highest,
+                  EntryOrder.lowest,
+                ],
+              ])
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                  selected: order == orders[currentTab],
+                  selectedTileColor: inputBlue,
+                  selectedColor: blue,
+                  title: Text(order.label),
+                  trailing: order == orders[currentTab]
+                      ? const Icon(Icons.check_rounded, size: 18)
+                      : null,
+                  onTap: () => Navigator.pop(sheet, order),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (mounted && selected != null) {
+      setState(() => orders[currentTab] = selected);
+    }
   }
 
   Widget orderedList<T>({
@@ -589,7 +638,9 @@ class _NotebookState extends State<Notebook> {
                   toolbarHeight: 49,
                   backgroundColor: chromeBlue,
                   title: Text(current?.name ?? item.name,
-                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: headingStyle),
                   actions: [
                     IconButton(
                         tooltip: '削除',
@@ -1095,7 +1146,7 @@ class _NotebookState extends State<Notebook> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
-        color: const Color(0xffedf8fe),
+        color: chromeBlue,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: line),
       ),
@@ -1116,10 +1167,7 @@ class _NotebookState extends State<Notebook> {
                 child: Text(title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.4))),
+                    style: headingStyle)),
             if (count != null) ...[
               const SizedBox(width: 7),
               Text('$count件',
@@ -1714,17 +1762,24 @@ class _EntryEditorState extends State<EntryEditor> {
               ]),
             ),
           ]),
-          Slider(
-            value: (score ?? 50).toDouble(),
-            max: 100,
-            divisions: 20,
-            activeColor: blue,
-            inactiveColor: line,
-            semanticFormatterCallback: (value) => '点数 ${value.round()}点',
-            onChanged:
-                busy ? null : (value) => setState(() => score = value.round()),
-            onChangeEnd:
-                busy ? null : (value) => setState(() => score = value.round()),
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              tickMarkShape: SliderTickMarkShape.noTickMark,
+            ),
+            child: Slider(
+              value: (score ?? 50).toDouble(),
+              max: 100,
+              divisions: 20,
+              activeColor: blue,
+              inactiveColor: line,
+              semanticFormatterCallback: (value) => '点数 ${value.round()}点',
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() => score = value.round()),
+              onChangeEnd: busy
+                  ? null
+                  : (value) => setState(() => score = value.round()),
+            ),
           ),
           const Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1762,7 +1817,9 @@ class _EntryEditorState extends State<EntryEditor> {
                     toolbarHeight: 49,
                     backgroundColor: chromeBlue,
                     title: Text(previous.body,
-                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: headingStyle),
                     actions: [
                       TextButton(
                           onPressed:
