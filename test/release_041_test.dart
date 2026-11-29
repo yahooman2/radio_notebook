@@ -84,6 +84,53 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets('home and list headings share a size and empty rows align',
+      (tester) async {
+    await boot(tester, MemoryStorage());
+    final homeTitle = find.text('番組');
+    expect(tester.widget<Text>(homeTitle).style!.fontSize, 16);
+    final homeHeading = find
+        .ancestor(
+            of: homeTitle,
+            matching: find.byWidgetPredicate((widget) =>
+                widget is Container &&
+                (widget.decoration is BoxDecoration) &&
+                (widget.decoration! as BoxDecoration).color ==
+                    const Color(0xffedf8fe)))
+        .first;
+    final headingSize = tester.getSize(homeHeading);
+    final positions = <(Offset, Rect)>[];
+    for (final (tab, message) in [
+      ('ブックマーク', '該当するブックマークはありません'),
+      ('ネタ帳', '該当するネタはありません'),
+      ('神回', '該当する神回はありません'),
+    ]) {
+      await switchTab(tester, tab);
+      final heading = find
+          .ancestor(
+              of: find.text(tab),
+              matching: find.byWidgetPredicate((widget) =>
+                  widget is Container &&
+                  (widget.decoration is BoxDecoration) &&
+                  (widget.decoration! as BoxDecoration).color ==
+                      const Color(0xffedf8fe)))
+          .first;
+      expect(tester.getSize(heading), headingSize);
+      expect(
+          tester
+              .widget<Text>(
+                  find.descendant(of: heading, matching: find.text(tab)))
+              .style!
+              .fontSize,
+          16);
+      final emptyFrame =
+          find.ancestor(of: find.text(message), matching: find.byType(Surface));
+      positions.add(
+          (tester.getTopLeft(find.text('0件')), tester.getRect(emptyFrame)));
+    }
+    expect(positions, everyElement(positions.first));
+  });
+
   testWidgets('program count and detail delete safely preserve idea text',
       (tester) async {
     final storage = MemoryStorage(legacyData.encode());
