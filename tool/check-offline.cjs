@@ -71,6 +71,7 @@ async function run() {
       fs.readFileSync(path.join(root, asset.split('?')[0])));
   }
   assert.deepEqual(await request(scope + 'fonts/noto-sans-jp.woff','cors'), fs.readFileSync(path.join(root,'fonts/noto-sans-jp.woff')));
+  assert.deepEqual(await request(scope + 'fonts/m-plus-rounded-1c-japanese.woff2','cors'), fs.readFileSync(path.join(root,'fonts/m-plus-rounded-1c-japanese.woff2')));
   console.log('PASS: offline navigation through Pages canonical URL, application script, IndexedDB bridge, icon, and Japanese font');
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

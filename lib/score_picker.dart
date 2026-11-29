@@ -44,28 +44,29 @@ class _ScorePickerState extends State<ScorePicker> {
   Widget digit(String label, int count, ValueChanged<int> onChanged,
           {FixedExtentScrollController? controller}) =>
       Expanded(
-        child: Column(children: [
-          Text(label, style: Theme.of(context).textTheme.labelMedium),
-          SizedBox(
-            height: 120,
+        child: Semantics(
+          label: label,
+          child: SizedBox(
+            height: 126,
             child: count == 1
                 ? const Center(child: Text('0', style: TextStyle(fontSize: 22)))
                 : CupertinoPicker(
                     key: ValueKey(label),
                     scrollController: controller,
                     itemExtent: 38,
+                    selectionOverlay: null,
                     onSelectedItemChanged: onChanged,
                     children: List.generate(
                         count, (digit) => Center(child: Text('$digit'))),
                   ),
           ),
-        ]),
+        ),
       );
 
   @override
   Widget build(BuildContext context) => AlertDialog(
         scrollable: true,
-        title: const Text('点数を選ぶ'),
+        title: const Text('点数'),
         content: SizedBox(
           width: 250,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -73,14 +74,27 @@ class _ScorePickerState extends State<ScorePicker> {
                 style: Theme.of(context).textTheme.headlineSmall,
                 semanticsLabel: '選択中の点数 $score点'),
             const SizedBox(height: 10),
-            Row(children: [
-              digit('百の位', 2, changeHundreds, controller: hundredsWheel),
-              digit('十の位', hundreds == 1 ? 1 : 10,
-                  (value) => setState(() => tens = value),
-                  controller: tensWheel),
-              digit('一の位', hundreds == 1 ? 1 : 10,
-                  (value) => setState(() => ones = value),
-                  controller: onesWheel),
+            Stack(alignment: Alignment.center, children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                child: Container(
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: const Color(0xffe2f2fa),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+              Row(children: [
+                digit('百の位', 2, changeHundreds, controller: hundredsWheel),
+                digit('十の位', hundreds == 1 ? 1 : 10,
+                    (value) => setState(() => tens = value),
+                    controller: tensWheel),
+                digit('一の位', hundreds == 1 ? 1 : 10,
+                    (value) => setState(() => ones = value),
+                    controller: onesWheel),
+              ]),
             ]),
           ]),
         ),
