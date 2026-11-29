@@ -9,6 +9,7 @@ import 'broadcast_calendar.dart';
 import 'notebook_data.dart';
 import 'notebook_storage.dart';
 import 'marker_picker.dart';
+import 'score_picker.dart';
 import 'safe_area_stub.dart' if (dart.library.js_interop) 'safe_area_web.dart';
 
 const ink = Color(0xff132f45);
@@ -27,7 +28,6 @@ const starInk = Color(0xff885b12);
 const starTint = Color(0xfffff2d6);
 
 enum EntryOrder {
-  manual('手動の並び順'),
   newest('登録日時が新しい順'),
   oldest('登録日時が古い順'),
   highest('点数が高い順'),
@@ -37,7 +37,6 @@ enum EntryOrder {
   final String label;
 
   List<Entry> apply(List<Entry> entries) {
-    if (this == manual) return entries;
     final rows = entries.indexed.toList()
       ..sort((left, right) {
         final a = left.$2;
@@ -47,7 +46,6 @@ enum EntryOrder {
           oldest => _compare(a.registrationTime, b.registrationTime, false),
           highest => _compare<num>(a.score, b.score, true),
           lowest => _compare<num>(a.score, b.score, false),
-          manual => 0,
         };
         return result == 0 ? left.$1.compareTo(right.$1) : result;
       });
@@ -172,7 +170,7 @@ class _NotebookState extends State<Notebook> {
   String? segment;
   IdeaStatus? status;
   final orders = <int, EntryOrder>{};
-  EntryOrder get entryOrder => orders[tab] ?? EntryOrder.manual;
+  EntryOrder? get entryOrder => orders[tab];
   final search = NotebookEditingController();
 
   @override
@@ -384,42 +382,64 @@ class _NotebookState extends State<Notebook> {
         onPressed: onPressed,
       );
 
-  Widget resultCount(int count, {bool showFavorite = true}) => Row(children: [
-        Expanded(child: Text('$count件', style: const TextStyle(color: muted))),
-        PopupMenuButton<EntryOrder>(
-          tooltip: '並び替え',
-          color: inputBlue,
-          surfaceTintColor: Colors.transparent,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          position: PopupMenuPosition.under,
-          icon: Icon(Icons.sort_rounded,
-              color: entryOrder == EntryOrder.manual ? muted : blue),
-          onSelected: (value) => setState(() => orders[tab] = value),
-          itemBuilder: (context) => [
-            for (final order in EntryOrder.values
-                .take(showFavorite ? 3 : EntryOrder.values.length))
-              PopupMenuItem(
-                value: order,
-                child: Row(children: [
-                  Expanded(child: Text(order.label)),
-                  if (order == entryOrder)
-                    const Icon(Icons.check_rounded, color: blue, size: 18),
-                ]),
-              ),
-          ],
+  Widget resultCount(int count, {bool showFavorite = true}) {
+    final selectedOrder = entryOrder;
+    return Row(children: [
+      Text('$count件', style: const TextStyle(color: muted)),
+      Expanded(
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: selectedOrder != null
+              ? Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 8),
+                  child: InputChip(
+                    label: Text(selectedOrder.label,
+                        overflow: TextOverflow.ellipsis),
+                    labelStyle: const TextStyle(color: blue, fontSize: 12),
+                    backgroundColor: inputBlue,
+                    side: const BorderSide(color: line),
+                    deleteIconColor: blue,
+                    deleteButtonTooltipMessage: '並び替えを解除',
+                    onDeleted: () => setState(() => orders.remove(tab)),
+                  ),
+                )
+              : null,
         ),
-        if (showFavorite)
-          IconButton(
-            tooltip: 'お気に入りのみ',
-            isSelected: favoritesOnly,
-            onPressed: () => setState(() => favoritesOnly = !favoritesOnly),
-            icon: const Icon(Icons.favorite_border_rounded,
-                color: muted, size: 20),
-            selectedIcon:
-                const Icon(Icons.favorite_rounded, color: heartPink, size: 20),
-          ),
-      ]);
+      ),
+      PopupMenuButton<EntryOrder>(
+        tooltip: '並び替え',
+        color: inputBlue,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        position: PopupMenuPosition.under,
+        icon:
+            Icon(Icons.sort_rounded, color: entryOrder == null ? muted : blue),
+        onSelected: (value) => setState(() => orders[tab] = value),
+        itemBuilder: (context) => [
+          for (final order in EntryOrder.values
+              .take(showFavorite ? 2 : EntryOrder.values.length))
+            PopupMenuItem(
+              value: order,
+              child: Row(children: [
+                Expanded(child: Text(order.label)),
+                if (order == entryOrder)
+                  const Icon(Icons.check_rounded, color: blue, size: 18),
+              ]),
+            ),
+        ],
+      ),
+      if (showFavorite)
+        IconButton(
+          tooltip: 'お気に入りのみ',
+          isSelected: favoritesOnly,
+          onPressed: () => setState(() => favoritesOnly = !favoritesOnly),
+          icon:
+              const Icon(Icons.favorite_border_rounded, color: muted, size: 20),
+          selectedIcon:
+              const Icon(Icons.favorite_rounded, color: heartPink, size: 20),
+        ),
+    ]);
+  }
 
   Widget orderedList<T>({
     required List<Widget> header,
@@ -873,7 +893,7 @@ class _NotebookState extends State<Notebook> {
                       height: 1.3,
                       fontWeight: FontWeight.w500)),
               const SizedBox(height: 8),
-              const Text('読まれたメールと、自分の投稿ネタを一行から。',
+              const Text('あの夜の笑いと、自分のエピソードを一行から。',
                   style: TextStyle(
                       color: Color(0xffebf7ff), fontSize: 14, height: 1.55)),
               const SizedBox(height: 16),
@@ -973,7 +993,7 @@ class _NotebookState extends State<Notebook> {
       );
 
   Widget entriesPage({required bool memo}) {
-    final visible = entryOrder.apply(memo
+    final filtered = memo
         ? data.filterMemos(
             program: program,
             segment: segment,
@@ -983,7 +1003,8 @@ class _NotebookState extends State<Notebook> {
             program: program,
             status: status,
             keyword: search.text,
-            favoritesOnly: favoritesOnly));
+            favoritesOnly: favoritesOnly);
+    final visible = entryOrder?.apply(filtered) ?? filtered;
     final header = <Widget>[
       pageHeading(
           memo ? 'ブックマーク' : 'ネタ帳',
@@ -1023,7 +1044,7 @@ class _NotebookState extends State<Notebook> {
     return orderedList<Entry>(
         header: header,
         items: visible,
-        allowReordering: entryOrder == EntryOrder.manual,
+        allowReordering: entryOrder == null,
         id: (item) => item.id,
         card: (item) => entryCard(item, memo),
         reordered: (from, to) => memo
@@ -1034,10 +1055,11 @@ class _NotebookState extends State<Notebook> {
   }
 
   Widget highlightsPage() {
-    final entries = entryOrder.apply(data
+    final filtered = data
         .filterMemos(program: program, keyword: search.text)
         .where((item) => item.highlight)
-        .toList());
+        .toList();
+    final entries = entryOrder?.apply(filtered) ?? filtered;
     return orderedList<Entry>(
       header: [
         pageHeading('神回', Icons.star_outline_rounded, '登録',
@@ -1054,7 +1076,7 @@ class _NotebookState extends State<Notebook> {
         if (entries.isEmpty) Surface(child: Text('該当する神回はありません')),
       ],
       items: entries,
-      allowReordering: entryOrder == EntryOrder.manual,
+      allowReordering: entryOrder == null,
       id: (item) => item.id,
       card: (item) =>
           entryCard(item, true, showFavorite: false, showScore: true),
@@ -1650,6 +1672,15 @@ class _EntryEditorState extends State<EntryEditor> {
         ],
       ));
 
+  Future<void> pickScore() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final result = await showDialog<int>(
+      context: context,
+      builder: (context) => ScorePicker(initial: score ?? 50),
+    );
+    if (mounted && result != null) setState(() => score = result);
+  }
+
   Widget scoreField() => Surface(
         color: inputBlue,
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
@@ -1658,18 +1689,24 @@ class _EntryEditorState extends State<EntryEditor> {
             const Icon(Icons.star_rounded, color: starInk, size: 19),
             const SizedBox(width: 6),
             const Expanded(child: Text('点数', style: fieldLabelStyle)),
-            if (score case final points?)
-              scoreBadge(points)
-            else
-              const Text('未採点', style: TextStyle(color: muted)),
+            TextButton(
+              onPressed: busy ? null : pickScore,
+              style: TextButton.styleFrom(
+                  foregroundColor: starInk, backgroundColor: starTint),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(score == null ? '未採点' : '$score点',
+                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                const SizedBox(width: 3),
+                const Icon(Icons.expand_more_rounded, size: 16),
+              ]),
+            ),
           ]),
           Slider(
             value: (score ?? 50).toDouble(),
             max: 100,
-            divisions: 100,
+            divisions: 20,
             activeColor: blue,
             inactiveColor: line,
-            label: '${score ?? 50}点',
             semanticFormatterCallback: (value) => '点数 ${value.round()}点',
             onChanged:
                 busy ? null : (value) => setState(() => score = value.round()),

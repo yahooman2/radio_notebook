@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,6 +89,7 @@ void main() {
     final storage = MemoryStorage(legacyData.encode());
     await boot(tester, storage);
     expect(find.text('1件'), findsOneWidget);
+    expect(find.text('あの夜の笑いと、自分のエピソードを一行から。'), findsOneWidget);
     await tapVisible(tester, find.text(program.name));
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(BackButton), findsOneWidget);
@@ -115,6 +117,8 @@ void main() {
     await switchTab(tester, '神回');
     await tapVisible(tester, find.text(legacy.body));
     final finder = find.byType(Slider);
+    expect(tester.widget<Slider>(finder).divisions, 20);
+    expect(tester.widget<Slider>(finder).label, isNull);
     await tester.ensureVisible(finder);
     final track = tester.getRect(finder);
     await tester.tapAt(Offset(track.right - 5, track.center.dy));
@@ -132,6 +136,27 @@ void main() {
     expect(tester.widget<Slider>(finder).value, 0);
     await tapVisible(tester, find.text('保存'));
     expect(NotebookData.decode(storage.value!).memo(legacy.id)!.score, 0);
+    await tapVisible(tester, find.text(legacy.body));
+    await tapVisible(tester, find.widgetWithText(TextButton, '0点'));
+    final tens = find.byKey(const ValueKey('十の位'));
+    final ones = find.byKey(const ValueKey('一の位'));
+    tester.widget<CupertinoPicker>(tens).scrollController!.jumpToItem(7);
+    await tester.pumpAndSettle();
+    tester.widget<CupertinoPicker>(ones).scrollController!.jumpToItem(3);
+    await tester.pumpAndSettle();
+    await tapVisible(tester, find.text('決定'));
+    expect(find.widgetWithText(TextButton, '73点'), findsOneWidget);
+    await tapVisible(tester, find.text('保存'));
+    expect(NotebookData.decode(storage.value!).memo(legacy.id)!.score, 73);
+    await tapVisible(tester, find.text(legacy.body));
+    await tapVisible(tester, find.widgetWithText(TextButton, '73点'));
+    final hundreds = find.byKey(const ValueKey('百の位'));
+    tester.widget<CupertinoPicker>(hundreds).scrollController!.jumpToItem(1);
+    await tester.pumpAndSettle();
+    expect(tens, findsNothing);
+    expect(ones, findsNothing);
+    await tapVisible(tester, find.text('決定'));
+    expect(find.widgetWithText(TextButton, '100点'), findsOneWidget);
   });
 
   testWidgets('score slider follows the highlight toggle on the entry form',
@@ -182,7 +207,13 @@ void main() {
     final original = storage.value;
     Future<void> select(String label) async {
       await tapVisible(tester, find.byTooltip('並び替え'));
-      await tapVisible(tester, find.text(label));
+      expect(find.text('手動の並び順'), findsNothing);
+      await tapVisible(
+          tester,
+          find.descendant(
+              of: find.byType(PopupMenuItem<EntryOrder>),
+              matching: find.text(label)));
+      expect(find.widgetWithText(InputChip, label), findsOneWidget);
     }
 
     await select('点数が高い順');
@@ -194,7 +225,8 @@ void main() {
     expect(top('高い点の記録'), lessThan(top('低い点の記録')));
     await select('登録日時が古い順');
     expect(top('低い点の記録'), lessThan(top('高い点の記録')));
-    await select('手動の並び順');
+    await tapVisible(tester, find.byTooltip('並び替えを解除'));
+    expect(find.byType(InputChip), findsNothing);
     expect(top('未採点の記録'), lessThan(top('低い点の記録')));
     expect(storage.value, original);
     await switchTab(tester, 'ブックマーク');
