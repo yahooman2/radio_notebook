@@ -52,12 +52,28 @@
     }
   </style>
   <script>
-    const notebookFontReady = document.fonts.load('400 16px "Notebook Sans"', 'ラジオネタ帳')
-      .catch(() => {});
+    const notebookFontsReady = Promise.allSettled([
+      document.fonts.load('400 16px "Notebook Sans"', 'ラジオネタ帳'),
+      document.fonts.load('500 16px "Notebook Rounded"', 'ラジオネタ帳'),
+    ]);
     async function startNotebook(engineInitializer) {
-      const app = await engineInitializer.initializeEngine();
-      await notebookFontReady;
-      await app.runApp();
+      // Flutter's full-page embedder replaces this meta tag when it adds its view.
+      const preserveSafeArea = () => {
+        const viewport = document.querySelector('meta[name=viewport]');
+        if (viewport && !viewport.content.includes('viewport-fit=')) {
+          viewport.content += ', viewport-fit=cover';
+        }
+      };
+      const observer = new MutationObserver(preserveSafeArea);
+      observer.observe(document.head, {childList: true});
+      try {
+        const app = await engineInitializer.initializeEngine();
+        await notebookFontsReady;
+        await app.runApp();
+        preserveSafeArea();
+      } finally {
+        observer.disconnect();
+      }
     }
   </script>
 </head>

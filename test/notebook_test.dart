@@ -319,7 +319,7 @@ void main() {
     final storage = MemoryStorage()..imported = fixture.encode();
     await tester.pumpWidget(RadioNotebook(storage: storage));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('バックアップ'));
+    await tester.tap(find.byTooltip('取り込み・バックアップ'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('バックアップから復元').last);
     await tester.pumpAndSettle();
@@ -329,14 +329,14 @@ void main() {
     await tester.pumpAndSettle();
     final before = storage.value;
     expect(before, fixture.withEpisodeSegments().encode());
-    await tester.tap(find.byTooltip('バックアップ'));
+    await tester.tap(find.byTooltip('取り込み・バックアップ'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('バックアップを取得'));
     await tester.pumpAndSettle();
     expect(storage.downloaded, fixture.withEpisodeSegments().encode());
     storage.imported =
         '{"schemaVersion":1,"programs":[],"segments":[],"memos":[]}';
-    await tester.tap(find.byTooltip('バックアップ'));
+    await tester.tap(find.byTooltip('取り込み・バックアップ'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('バックアップから復元').last);
     await tester.pumpAndSettle();

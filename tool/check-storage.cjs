@@ -85,15 +85,40 @@ async function run() {
   assert.equal(await openApp().read(), '{"memos":[]}');
   console.log('PASS: existing IndexedDB data, recovery copy, write failure and stale-write protection');
 
-  const edges = {'padding-top': '0px', 'padding-left': '47px',
-    'padding-right': '47px', 'padding-bottom': '21px'};
-  const standalone = openApp({navigator: {standalone: true},
+  const edges = {'padding-top': '59px', 'padding-left': '0px',
+    'padding-right': '0px', 'padding-bottom': '34px'};
+  const listeners = new Map();
+  let measure;
+  let queued;
+  const browser = openApp({
+    window: {
+      addEventListener: (name, callback) => listeners.set(name, callback),
+      removeEventListener: name => listeners.delete(name),
+    },
     document: {getElementById: () => ({})},
-    getComputedStyle: () => ({getPropertyValue: (name) => edges[name]})});
-  assert.deepEqual(['top', 'left', 'right', 'bottom'].map(edge => standalone.safeInset(edge)), [0, 47, 47, 21]);
-  const browser = openApp({navigator: {}, matchMedia: () => ({matches: false})});
-  assert.equal(browser.safeInset('left'), 0);
-  console.log('PASS: four safe-area edges in standalone mode and browser fallback');
+    getComputedStyle: () => ({getPropertyValue: name => edges[name]}),
+    ResizeObserver: class {
+      constructor(callback) { measure = callback; }
+      observe(probe, options) { assert.equal(options.box, 'border-box'); }
+      disconnect() { measure = null; }
+    },
+    requestAnimationFrame: callback => { queued = callback; return 1; },
+    cancelAnimationFrame: () => { queued = null; },
+  });
+  const observed = [];
+  const stop = browser.watchSafeArea((...insets) => observed.push(insets));
+  Object.assign(edges, {'padding-top': '0px', 'padding-left': '47px',
+    'padding-right': '43px', 'padding-bottom': '21px'});
+  measure();
+  listeners.get('resize')();
+  queued();
+  listeners.get('pageshow')();
+  queued();
+  assert.deepEqual(observed, [[59, 0, 34, 0], [0, 43, 21, 47]]);
+  stop();
+  assert.equal(measure, null);
+  assert.equal(listeners.size, 0);
+  console.log('PASS: four safe-area edges, rotation, resume, and observer cleanup');
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });
