@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'broadcast_calendar.dart';
+import 'chatgpt_import.dart';
 import 'notebook_data.dart';
 import 'notebook_storage.dart';
 import 'marker_picker.dart';
@@ -138,30 +139,60 @@ class RadioNotebook extends StatelessWidget {
             ),
           ),
         ),
-        builder: (context, child) {
-          final media = MediaQuery.of(context);
-          final insets = webSafeArea();
-          return MediaQuery(
-            data: media.copyWith(
-              padding: media.padding.copyWith(
-                top: math.max(media.padding.top, insets.top),
-                left: math.max(media.padding.left, insets.left),
-                right: math.max(media.padding.right, insets.right),
-                bottom: math.max(media.padding.bottom,
-                    media.viewInsets.bottom > 0 ? 0.0 : insets.bottom),
-              ),
-              viewPadding: media.viewPadding.copyWith(
-                top: math.max(media.viewPadding.top, insets.top),
-                bottom: math.max(media.viewPadding.bottom, insets.bottom),
-                left: math.max(media.viewPadding.left, insets.left),
-                right: math.max(media.viewPadding.right, insets.right),
-              ),
-            ),
-            child: child!,
-          );
-        },
+        builder: (context, child) => _DeviceSafeArea(child: child!),
         home: Notebook(storage: storage),
       );
+}
+
+class _DeviceSafeArea extends StatefulWidget {
+  const _DeviceSafeArea({required this.child});
+  final Widget child;
+
+  @override
+  State<_DeviceSafeArea> createState() => _DeviceSafeAreaState();
+}
+
+class _DeviceSafeAreaState extends State<_DeviceSafeArea> {
+  EdgeInsets insets = EdgeInsets.zero;
+  late final VoidCallback stop;
+
+  @override
+  void initState() {
+    super.initState();
+    stop = watchSafeArea((top, right, bottom, left) {
+      final next = EdgeInsets.fromLTRB(left, top, right, bottom);
+      if (next != insets) setState(() => insets = next);
+    });
+  }
+
+  @override
+  void dispose() {
+    stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final keyboard = media.viewInsets;
+    return MediaQuery(
+      data: media.copyWith(
+        viewPadding: EdgeInsets.fromLTRB(
+          math.max(media.viewPadding.left, insets.left),
+          math.max(media.viewPadding.top, insets.top),
+          math.max(media.viewPadding.right, insets.right),
+          math.max(media.viewPadding.bottom, insets.bottom),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          math.max(media.padding.left, insets.left - keyboard.left),
+          math.max(media.padding.top, insets.top - keyboard.top),
+          math.max(media.padding.right, insets.right - keyboard.right),
+          math.max(media.padding.bottom, insets.bottom - keyboard.bottom),
+        ),
+      ),
+      child: widget.child,
+    );
+  }
 }
 
 class Notebook extends StatefulWidget {
@@ -587,6 +618,18 @@ class _NotebookState extends State<Notebook> {
     }
   }
 
+  Future<void> importFromChatGpt() async {
+    final count = await Navigator.of(context).push<int>(
+      MaterialPageRoute(
+        builder: (context) => _ChatGptImportPage(
+          records: records,
+          onSave: commit,
+        ),
+      ),
+    );
+    if (count != null) notice('$count件を追加しました');
+  }
+
   void export() {
     try {
       widget.storage.download(data.encode());
@@ -793,7 +836,7 @@ class _NotebookState extends State<Notebook> {
           ]),
           actions: [
             PopupMenuButton<String>(
-              tooltip: 'バックアップ',
+              tooltip: '取り込み・バックアップ',
               color: inputBlue,
               surfaceTintColor: Colors.transparent,
               shape: RoundedRectangleBorder(
@@ -802,14 +845,14 @@ class _NotebookState extends State<Notebook> {
               position: PopupMenuPosition.under,
               icon: const Icon(Icons.more_horiz_rounded, color: ink),
               enabled: !loading && !loadError,
-              onSelected: (item) {
-                if (item == 'export') {
-                  export();
-                } else {
-                  restore();
-                }
+              onSelected: (item) => switch (item) {
+                'chatgpt' => importFromChatGpt(),
+                'export' => export(),
+                _ => restore(),
               },
               itemBuilder: (context) => [
+                backupOption(
+                    'chatgpt', Icons.content_paste_rounded, 'ChatGPTから取り込む'),
                 backupOption('export', Icons.download_rounded, 'バックアップを取得'),
                 backupOption('restore', Icons.restore_rounded, 'バックアップから復元'),
               ],
@@ -950,23 +993,24 @@ class _NotebookState extends State<Notebook> {
                   style: TextStyle(
                       color: Color(0xffebf7ff), fontSize: 14, height: 1.55)),
               const SizedBox(height: 16),
-              FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                      backgroundColor: sky,
-                      foregroundColor: ink,
-                      minimumSize: const Size(0, 44)),
-                  onPressed: () => edit(memo: true),
-                  icon: const Icon(Icons.bookmark_add_outlined, size: 19),
-                  label: const Text('ブックマークを登録')),
-              const SizedBox(height: 4),
-              FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                      backgroundColor: paper,
-                      foregroundColor: ink,
-                      minimumSize: const Size(0, 44)),
-                  onPressed: () => edit(memo: false),
-                  icon: const Icon(Icons.edit_outlined, size: 19),
-                  label: const Text('ネタを書く')),
+              Wrap(spacing: 8, runSpacing: 4, children: [
+                FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: sky,
+                        foregroundColor: ink,
+                        minimumSize: const Size(0, 44)),
+                    onPressed: () => edit(memo: true),
+                    icon: const Icon(Icons.bookmark_add_outlined, size: 19),
+                    label: const Text('ブックマークを登録')),
+                FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: paper,
+                        foregroundColor: ink,
+                        minimumSize: const Size(0, 44)),
+                    onPressed: () => edit(memo: false),
+                    icon: const Icon(Icons.edit_outlined, size: 19),
+                    label: const Text('ネタを書く')),
+              ]),
             ]),
           ),
         ]),
@@ -1012,7 +1056,10 @@ class _NotebookState extends State<Notebook> {
           child: Row(children: [
             Icon(icon, color: blue, size: 19),
             const SizedBox(width: 10),
-            Text(label, style: const TextStyle(color: ink, fontSize: 14)),
+            Flexible(
+              child: Text(label,
+                  style: const TextStyle(color: ink, fontSize: 14)),
+            ),
           ]));
 
   Widget programFilter() => Selector<String>(
@@ -1850,6 +1897,228 @@ class _EntryEditorState extends State<EntryEditor> {
 }
 
 const fieldLabelStyle = TextStyle(color: ink, fontWeight: FontWeight.w600);
+
+class _ChatGptImportPage extends StatefulWidget {
+  const _ChatGptImportPage({required this.records, required this.onSave});
+  final ValueListenable<NotebookData> records;
+  final Future<bool> Function(NotebookData) onSave;
+
+  @override
+  State<_ChatGptImportPage> createState() => _ChatGptImportPageState();
+}
+
+class _ChatGptImportPageState extends State<_ChatGptImportPage> {
+  final response = NotebookEditingController();
+  final scroll = ScrollController();
+  ChatGptImport? preview;
+  NotebookData? reviewed;
+  String? error;
+  bool busy = false;
+
+  @override
+  void dispose() {
+    response.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> copyPrompt() async {
+    try {
+      await Clipboard.setData(const ClipboardData(text: chatGptPrompt));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('ChatGPTへの指示をコピーしました')),
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          scrollable: true,
+          title: const Text('指示を選択してコピー'),
+          content: const SelectableText(chatGptPrompt),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('閉じる'),
+            ),
+          ],
+        ),
+      );
+    }
+  }
+
+  Future<void> paste() async {
+    final before = response.value;
+    ClipboardData? clipboard;
+    try {
+      clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+    } catch (_) {
+      // The browser may require a paste gesture in the text field.
+    }
+    if (!mounted || busy || preview != null || response.value != before) return;
+    final text = clipboard?.text;
+    setState(() {
+      if (text != null && text.isNotEmpty) response.text = text;
+      error = text == null || text.isEmpty
+          ? '回答欄を長押しして貼り付けてください。'
+          : null;
+    });
+  }
+
+  void review() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final current = widget.records.value;
+    try {
+      final result = ChatGptImport.preview(response.text, current);
+      setState(() {
+        preview = result;
+        reviewed = current;
+        error = null;
+      });
+      if (scroll.hasClients) scroll.jumpTo(0);
+    } on FormatException catch (invalid) {
+      setState(() => error = invalid.message);
+    }
+  }
+
+  Future<void> save() async {
+    final batch = preview;
+    if (busy || batch == null || batch.rows.isEmpty) return;
+    if (!identical(reviewed, widget.records.value)) {
+      review();
+      setState(() => error = '記録が更新されました。追加内容をもう一度確認してください。');
+      return;
+    }
+    setState(() => busy = true);
+    final saved = await widget.onSave(batch.next);
+    if (!mounted) return;
+    if (saved) {
+      Navigator.of(context).pop(batch.rows.length);
+    } else {
+      setState(() {
+        busy = false;
+        error = saveError;
+      });
+    }
+  }
+
+  Widget previewCard(ImportRow row) => Surface(
+        color: inputBlue,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text([
+              row.type.label,
+              if (row.program case final name?) name,
+              if (row.segment case final name?) name,
+              if (row.type == ImportType.idea) row.entry.status.label,
+              if (row.entry.favorite) 'お気に入り',
+            ].join('　'), style: fieldLabelStyle),
+            const SizedBox(height: 4),
+            Text(row.entry.body),
+            for (final detail in [
+              row.entry.airDate,
+              row.entry.marker,
+              row.entry.insight,
+              row.entry.url,
+              if (row.entry.score case final score?) '$score点',
+              row.entry.tags.join('、'),
+            ].where((value) => value.isNotEmpty))
+              Text(detail, style: const TextStyle(color: muted)),
+          ],
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final batch = preview;
+    return PopScope(
+      canPop: !busy,
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: 49,
+          backgroundColor: chromeBlue,
+          title: const Text('ChatGPTから取り込む', style: headingStyle),
+        ),
+        body: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: ListView(
+                controller: scroll,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (batch == null) ...[
+                    const Text('指示をChatGPTに貼り、ネタやブックマークの内容を口頭で伝えます。返ってきたJSONを下に貼り付けてください。'),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: OutlinedButton(
+                        onPressed: copyPrompt,
+                        child: const Text('ChatGPTへの指示をコピー'),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    NotebookTextField(
+                      controller: response,
+                      label: 'ChatGPTの回答',
+                      minLines: 3,
+                      maxLines: 6,
+                      onChanged: (_) {
+                        if (error != null) setState(() => error = null);
+                      },
+                    ),
+                  ] else ...[
+                    Text('追加する記録 ${batch.rows.length}件', style: headingStyle),
+                    if (batch.skipped > 0) Text('同じ内容 ${batch.skipped}件をスキップ'),
+                    if (batch.newPrograms.isNotEmpty)
+                      Text('新しい番組　${batch.newPrograms.join('、')}'),
+                  ],
+                  const SizedBox(height: 8),
+                  if (error case final message?)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(message,
+                          style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                    ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      if (batch == null) ...[
+                        OutlinedButton(onPressed: paste, child: const Text('貼り付け')),
+                        FilledButton(onPressed: review, child: const Text('内容を確認')),
+                      ] else ...[
+                        OutlinedButton(
+                          onPressed: busy ? null : () => setState(() {
+                            preview = null;
+                            error = null;
+                          }),
+                          child: const Text('入力に戻る'),
+                        ),
+                        FilledButton(
+                          onPressed: busy || batch.rows.isEmpty ? null : save,
+                          child: Text(busy ? '追加中…' : '追加する'),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (batch != null)
+                    for (final row in batch.rows) ...[
+                      const SizedBox(height: 8),
+                      previewCard(row),
+                    ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 class NotebookEditingController extends TextEditingController {
   NotebookEditingController({super.text});

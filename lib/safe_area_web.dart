@@ -1,11 +1,11 @@
 import 'dart:js_interop';
 
-@JS('radioNotebookPlatform.safeInset')
-external double _safeInset(String edge);
+@JS('radioNotebookPlatform.watchSafeArea')
+external JSFunction _watchSafeArea(JSFunction callback);
 
-({double top, double right, double bottom, double left}) webSafeArea() => (
-      top: _safeInset('top'),
-      right: _safeInset('right'),
-      bottom: _safeInset('bottom'),
-      left: _safeInset('left')
-    );
+void Function() watchSafeArea(
+    void Function(double top, double right, double bottom, double left)
+        onChange) {
+  final stop = _watchSafeArea(onChange.toJS);
+  return () => stop.callAsFunction();
+}

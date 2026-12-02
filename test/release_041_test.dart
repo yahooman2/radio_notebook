@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/cupertino.dart' show CupertinoPicker;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -84,6 +83,17 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets('home places register buttons side by side in landscape',
+      (tester) async {
+    await boot(tester, MemoryStorage(fixture.encode()));
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.padding = const FakeViewPadding(left: 47, right: 43, bottom: 21);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('ブックマークを登録')).dy,
+        tester.getTopLeft(find.text('ネタを書く')).dy);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('home and list headings share a size and empty rows align',
       (tester) async {
     await boot(tester, MemoryStorage());
@@ -408,11 +418,12 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
-  testWidgets('backup menu has only the two backup actions', (tester) async {
+  testWidgets('menu exposes ChatGPT import and both backup actions', (tester) async {
     await boot(tester, MemoryStorage(legacyData.encode()));
-    await tester.tap(find.byTooltip('バックアップ'));
+    await tester.tap(find.byTooltip('取り込み・バックアップ'));
     await tester.pumpAndSettle();
-    expect(find.byType(PopupMenuItem<String>), findsNWidgets(2));
+    expect(find.byType(PopupMenuItem<String>), findsNWidgets(3));
+    expect(find.text('ChatGPTから取り込む'), findsOneWidget);
     expect(find.text('バックアップを取得'), findsOneWidget);
     expect(find.text('バックアップから復元'), findsOneWidget);
     expect(find.text('番組・場面の管理'), findsNothing);

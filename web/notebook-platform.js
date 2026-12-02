@@ -26,6 +26,8 @@
     return connection;
   };
 
+  const edges = ['top', 'right', 'bottom', 'left'];
+
   window.radioNotebookPlatform = {
     async read() {
       const db = await open();
@@ -83,12 +85,36 @@
         input.click();
       });
     },
-    safeInset(edge) {
-      if (navigator.standalone !== true && !matchMedia('(display-mode: standalone)').matches) return 0;
-      const probe = document.getElementById('device-safe-area');
-      if (!probe) return 0;
-      const style = getComputedStyle(probe);
-      return parseFloat(style.getPropertyValue(`padding-${edge}`)) || 0;
+    watchSafeArea(onChange) {
+      const safeAreaProbe = document.getElementById('device-safe-area');
+      if (!safeAreaProbe) return () => {};
+      let previous;
+      let frame = 0;
+      const read = () => {
+        frame = 0;
+        const style = getComputedStyle(safeAreaProbe);
+        const next = edges.map(edge => parseFloat(style.getPropertyValue(`padding-${edge}`)) || 0);
+        if (previous && next.every((value, index) => value === previous[index])) return;
+        previous = next;
+        onChange(...next);
+      };
+      const schedule = () => {
+        if (!frame) frame = requestAnimationFrame(read);
+      };
+      // Observe the padded box, including changes without Flutter metric events.
+      const observer = new ResizeObserver(schedule);
+      observer.observe(safeAreaProbe, {box: 'border-box'});
+      window.addEventListener('resize', schedule);
+      window.addEventListener('pageshow', schedule);
+      window.visualViewport?.addEventListener('resize', schedule);
+      read();
+      return () => {
+        observer.disconnect();
+        window.removeEventListener('resize', schedule);
+        window.removeEventListener('pageshow', schedule);
+        window.visualViewport?.removeEventListener('resize', schedule);
+        cancelAnimationFrame(frame);
+      };
     },
     download(data) {
       const blob = new Blob([data], {type:'application/json'});
